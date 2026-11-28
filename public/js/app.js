@@ -3,6 +3,7 @@
 // and keyboard shortcuts. Each chart is a ChartView.
 
 import { getTz, setTz, tzOffsetAt, tzList, offsetLabel, clockText } from './tz.js';
+import { MAGNET_MODES, orderForPosition, orderTypeAt } from './draw-tools.js';
 import { parseSymbol, displayTicker, SOURCES, loadUniverse, extendedHours, oandaStatus, capitalStatus } from './datafeed.js';
 import { tfById, tfIdOf } from './timeframes.js';
 import { TimeframeBar, IntervalBox } from './timeframe-ui.js';
@@ -79,14 +80,24 @@ const TOOL_ICONS = {
   measure: svg(`<path d="M4 20L20 4M4 14v6h6M20 10V4h-6" ${S}/>`),
   long: svg(`<rect x="4" y="4" width="16" height="8" ${S}/><rect x="4" y="12" width="16" height="6" ${S} stroke-dasharray="2 2"/><path d="M12 9V6" ${S}/>`),
   short: svg(`<rect x="4" y="6" width="16" height="6" ${S} stroke-dasharray="2 2"/><rect x="4" y="12" width="16" height="8" ${S}/><path d="M12 15v3" ${S}/>`),
+  path: svg(`<path d="M3 18l5-8 5 5 8-11" ${S}/>${dot(3, 18)}${dot(8, 10)}${dot(13, 15)}${dot(21, 4)}`),
+  gann: svg(`<rect x="3.5" y="3.5" width="17" height="17" ${S}/><path d="M3.5 20.5L20.5 3.5M3.5 3.5l17 17M12 3.5v17M3.5 12h17" ${S} stroke-width="1"/>`),
+  note: svg(`<path d="M4 5h16v10H10l-4 4v-4H4z" ${S}/><path d="M8 9h8M8 12h5" ${S}/>`),
+  pricenote: svg(`<path d="M4 19L12 11" ${S}/><circle cx="4" cy="19" r="2" fill="currentColor"/><rect x="11" y="5" width="10" height="7" rx="1.5" ${S}/>`),
+  pricelevel: svg(`<path d="M3 13h18" ${S} stroke-dasharray="3 2"/><rect x="3" y="8" width="9" height="5" rx="1" ${S}/>`),
 };
-const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', vline: 'Alt+V', rect: 'Alt+R', fib: 'Alt+F', channel: 'Alt+C', measure: 'Alt+M', text: 'Alt+X' };
+const OPT_ICONS = {
+  magnet: svg(`<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" ${S}/><path d="M6 8h4M14 8h4" ${S}/>`),
+  lock: svg(`<rect x="5" y="11" width="14" height="9" rx="2" ${S}/><path d="M8 11V8a4 4 0 0 1 8 0v3" ${S}/>`),
+  hide: svg(`<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" ${S}/><circle cx="12" cy="12" r="2.5" ${S}/><path d="M4 20L20 4" ${S}/>`),
+};
+const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', vline: 'Alt+V', rect: 'Alt+R', fib: 'Alt+F', channel: 'Alt+C', measure: 'Alt+M', text: 'Alt+X', path: 'Alt+P', gann: 'Alt+G', note: 'Alt+N', pricelevel: 'Alt+L' };
 const TOOL_GROUPS = [
   { id: 'cursor', tools: ['cursor'] },
-  { id: 'lines', tools: ['trend', 'ray', 'extended', 'arrow', 'channel'] },
-  { id: 'levels', tools: ['hline', 'hray', 'vline'] },
-  { id: 'shapes', tools: ['rect', 'text'] },
-  { id: 'fib', tools: ['fib', 'measure'] },
+  { id: 'lines', tools: ['trend', 'ray', 'extended', 'arrow', 'channel', 'path'] },
+  { id: 'levels', tools: ['hline', 'hray', 'vline', 'pricelevel'] },
+  { id: 'shapes', tools: ['rect', 'text', 'note', 'pricenote'] },
+  { id: 'fib', tools: ['fib', 'gann', 'measure'] },
   { id: 'positions', tools: ['long', 'short'] },
 ];
 
@@ -197,7 +208,17 @@ function createView(state) {
     onSettings: () => openSettings(),
     onCreateAlert: (x, price) => openAlertDialog(x.state.symbol, price),
     onContextMenu: (x, at) => openChartMenu(x, at),
+    onToast: (msg) => toast(msg),
+    // A long/short drawing → a simulated (paper) order with its stop and target.
+    onPositionOrder: (x, d) => {
+      setActive(x);
+      const o = orderForPosition(d, x.lastBar?.close);
+      const r = (p) => (p == null ? null : trading.roundPrice(x.state.symbol, p));
+      trading.place(x, { ...o, price: r(o.price), sl: r(o.sl), tp: r(o.tp), qty: trading.qtyFor(x) });
+      if (!POPOUT && !trading.isOpen) trading.open();
+    },
   });
+  v.setDrawingOptions(drawOpts);
   v.setAlerts(alerts.items);
   return v;
 }
@@ -958,8 +979,21 @@ function renderToolbar() {
       ${g.tools.length > 1 ? `<button class="tool-more" data-more="${g.id}" title="${esc(t('app.tool.more'))}" aria-label="${esc(t(`app.tool.moreGroup.${g.id}`))}"></button>` : ''}
     </div>`;
   }).join('') + `<div class="tool-sep"></div>
+    <button id="tool-magnet" class="tool-opt" title="${esc(t(`app.tool.magnet.${drawOpts.magnet}`))}" aria-label="${esc(t('app.tool.magnetAria'))}" data-mode="${drawOpts.magnet}">${OPT_ICONS.magnet}</button>
+    <button id="tool-lock" class="tool-opt" title="${esc(t(drawOpts.lockAll ? 'app.tool.unlockAll' : 'app.tool.lockAll'))}" aria-pressed="${drawOpts.lockAll}">${OPT_ICONS.lock}</button>
+    <button id="tool-hide" class="tool-opt" title="${esc(t(drawOpts.hideAll ? 'app.tool.showAll' : 'app.tool.hideAll'))}" aria-pressed="${drawOpts.hideAll}">${OPT_ICONS.hide}</button>
+    <div class="tool-sep"></div>
     <button id="clear-drawings" title="${esc(t('app.tool.clearAll'))}" aria-label="${esc(t('app.tool.clearAll'))}">${svg(`<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" ${S}/>`)}</button>`;
   setToolUI(activeView?.drawings.tool || 'cursor');
+}
+
+// Magnet, lock all and hide all: the same on every chart, remembered between sessions.
+const drawOpts = { magnet: 'off', lockAll: false, hideAll: false, ...store.get('drawOpts', {}) };
+if (!MAGNET_MODES.includes(drawOpts.magnet)) drawOpts.magnet = 'off';
+function applyDrawOpts(save = true) {
+  if (save) store.set('drawOpts', drawOpts);
+  for (const v of views) v.setDrawingOptions(drawOpts);
+  renderToolbar();
 }
 
 function setToolUI(tool) {
@@ -988,6 +1022,13 @@ $('#toolbar').addEventListener('click', (e) => {
     return;
   }
   if (b.dataset.tool) selectTool(b.dataset.tool);
+  if (b.id === 'tool-magnet') {
+    drawOpts.magnet = MAGNET_MODES[(MAGNET_MODES.indexOf(drawOpts.magnet) + 1) % MAGNET_MODES.length];
+    applyDrawOpts();
+    toast(t(`app.tool.magnet.${drawOpts.magnet}`));
+  }
+  if (b.id === 'tool-lock') { drawOpts.lockAll = !drawOpts.lockAll; applyDrawOpts(); toast(t(drawOpts.lockAll ? 'app.tool.lockedAll' : 'app.tool.unlockedAll')); }
+  if (b.id === 'tool-hide') { drawOpts.hideAll = !drawOpts.hideAll; applyDrawOpts(); }
   if (b.id === 'clear-drawings') {
     if (!activeView.drawings.items.length) { toast(t('app.tool.none')); return; }
     if (confirm(t('app.tool.confirmClear', { ticker: activeView.ticker }))) activeView.clearDrawings();
@@ -1392,10 +1433,12 @@ function renderAlerts(items = alerts.items) {
   badge.textContent = active;
   $('#al-rows').innerHTML = items.map((a) => {
     const price = formatNumber(a.price, smartDecimals(a.price));
-    const meta = a.active ? t('alert.active') : t('alert.triggered', {
+    const last = a.triggeredAt ? t('alert.triggered', {
       time: new Date(a.triggeredAt).toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
       price: formatNumber(a.triggerPrice, smartDecimals(a.triggerPrice)),
-    });
+    }) : '';
+    const rep = a.repeat && a.repeat !== 'once' ? `${t(`alert.repeat.${a.repeat}`)}${a.count ? ` · ${t('alert.firedN', { n: a.count })}` : ''}` : '';
+    const meta = a.active ? [t('alert.active'), rep, a.repeat && a.repeat !== 'once' ? last : ''].filter(Boolean).join(' · ') : last;
     return `<div class="al-row${a.active ? '' : ' done'}" data-al-sym="${esc(a.symbol)}">
       <div class="al-main"><b>${esc(displayTicker(a.symbol))}</b> ${esc(CONDITIONS[a.condition])} <b>${price}</b>
         ${a.message ? `<small>${esc(a.message)}</small>` : ''}<small class="${a.active ? 'up' : 'muted'}">${esc(meta)}</small></div>
@@ -1433,6 +1476,7 @@ function openAlertDialog(symbol = activeView?.state.symbol, price = null) {
   const decimals = v?.meta.precision ?? (p != null ? smartDecimals(p) : 2);
   $('#al-price').value = p != null ? Number(p).toFixed(decimals) : '';
   $('#al-msg').value = '';
+  $('#al-repeat').value = store.get('alertRepeat', 'once');
   alertModal.hidden = false;
   $('#al-price').focus();
   $('#al-price').select();
@@ -1445,8 +1489,9 @@ $('#alert-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const price = Number($('#al-price').value);
   if (!alertSymbol || !Number.isFinite(price)) return;
-  alerts.add({ symbol: alertSymbol, condition: $('#al-cond').value, price, message: $('#al-msg').value.trim() });
+  alerts.add({ symbol: alertSymbol, condition: $('#al-cond').value, price, message: $('#al-msg').value.trim(), repeat: $('#al-repeat').value });
   alertModal.hidden = true;
+  store.set('alertRepeat', $('#al-repeat').value);
   toast(t('alert.set', { what: alertText($('#al-cond').value, displayTicker(alertSymbol), price) }));
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
 });
@@ -1472,7 +1517,7 @@ $('#symbol-btn').addEventListener('click', () => search.open('open'));
 // ---------------------------------------------------------------------------
 
 const isTyping = (e) => e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable]');
-const anyModal = () => !$('#search-modal').hidden || !indModal.hidden || !alertModal.hidden || !appearModal.hidden;
+const anyModal = () => !$('#search-modal').hidden || !indModal.hidden || !alertModal.hidden || !appearModal.hidden || !$('#share-modal').hidden;
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (search.isOpen) { search.close(); return; }
@@ -1489,6 +1534,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (isTyping(e) || anyModal() || !activeView) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && activeView.deleteSelectedDrawing()) { e.preventDefault(); return; }
+  if (e.key === 'Enter' && !e.altKey && activeView.finishDrawing()) { e.preventDefault(); return; }
   if (activeView.replay && !activeView.replayPick && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === 'ArrowRight') { activeView.pauseReplay(); activeView.replayStep(); e.preventDefault(); return; }
     if (e.key === 'ArrowDown') { activeView.toggleReplayPlay(); e.preventDefault(); return; }
@@ -1499,9 +1545,10 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
-    const k = e.key.toLowerCase();
+    // By physical key: on a Mac, Option+T types "†".
+    const k = (/^Key[A-Z]$/.test(e.code || '') ? e.code.slice(3) : e.key).toLowerCase();
     if (k === 'a') { openAlertDialog(); e.preventDefault(); return; }
-    const tool = { t: 'trend', h: 'hline', v: 'vline', r: 'rect', f: 'fib', c: 'channel', m: 'measure', x: 'text' }[k];
+    const tool = { t: 'trend', h: 'hline', v: 'vline', r: 'rect', f: 'fib', c: 'channel', m: 'measure', x: 'text', p: 'path', g: 'gann', n: 'note', l: 'pricelevel' }[k];
     if (tool) { selectTool(tool); e.preventDefault(); }
     return;
   }
@@ -1529,7 +1576,16 @@ function openChartMenu(v, { x, y, price }) {
   chartMenuPrice = price;
   const item = (act, label, extra = '') => `<button type="button" class="layout-opt" data-cm="${act}"${extra}>${esc(label)}</button>`;
   const priceText = price != null ? v.formatPrice(price) : null;
+  // Visual orders: a simulated (paper) buy or sell at the clicked price, limit or stop by where it is.
+  const market = v.lastBar?.close;
+  const orders = priceText && Number.isFinite(market) && v.feed && !v.replayPick ? [
+    '<div class="menu-title">' + esc(t('cm.paperOrders')) + '</div>',
+    item('buy', t(`cm.buy.${orderTypeAt('buy', price, market)}`, { price: priceText })),
+    item('sell', t(`cm.sell.${orderTypeAt('sell', price, market)}`, { price: priceText })),
+    '<div class="menu-sep"></div>',
+  ] : [];
   chartMenu.innerHTML = [
+    ...orders,
     item('reset-view', t('cm.resetView')),
     item('reload', t('cm.reload')),
     item('reset-all', t('cm.resetAll')),
@@ -1537,6 +1593,8 @@ function openChartMenu(v, { x, y, price }) {
     priceText ? item('alert', t('cm.alertAt', { price: priceText })) : '',
     item('drawings', t('cm.clearDrawings')),
     item('indicators', t('cm.clearIndicators')),
+    '<div class="menu-sep"></div>',
+    item('share-x', t('cm.shareX')),
   ].join('');
   chartMenu.hidden = false;
   const w = chartMenu.offsetWidth, h = chartMenu.offsetHeight;
@@ -1548,6 +1606,13 @@ chartMenu.addEventListener('click', (e) => {
   const v = chartMenuView;
   chartMenu.hidden = true;
   if (!act || !v) return;
+  if ((act === 'buy' || act === 'sell') && chartMenuPrice != null) {
+    const market = v.lastBar?.close;
+    trading.place(v, { side: act, type: orderTypeAt(act, chartMenuPrice, market), qty: trading.qtyFor(v), price: trading.roundPrice(v.state.symbol, chartMenuPrice), sl: null, tp: null });
+    if (!POPOUT && !trading.isOpen) trading.open();
+    return;
+  }
+  if (act === 'share-x') { openShareX(v); return; }
   if (act === 'reset-view') v.resetView();
   else if (act === 'reload') v.reloadData();
   else if (act === 'reset-all') Promise.resolve(v.reloadData()).then(() => v.resetView());
@@ -1558,6 +1623,55 @@ chartMenu.addEventListener('click', (e) => {
 document.addEventListener('mousedown', (e) => { if (!chartMenu.hidden && !chartMenu.contains(e.target)) chartMenu.hidden = true; });
 window.addEventListener('blur', () => { chartMenu.hidden = true; });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') chartMenu.hidden = true; }, true);
+
+// ---------------------------------------------------------------------------
+// Post on X: the chart image goes to the clipboard and X opens with a prepared text.
+// The person attaches the image and posts it themselves; nothing is sent from the app.
+// ---------------------------------------------------------------------------
+const shareModal = $('#share-modal');
+let shareBlob = null, shareName = 'chart.png';
+function openShareX(v) {
+  if (!v?.bars.length) { toast(t('trade.toast.waitChart')); return; }
+  const canvas = v.snapshotCanvas();
+  shareName = `${v.ticker.replace(/[^\w.-]/g, '')}_${v.state.tf}_${new Date().toISOString().slice(0, 10)}.png`;
+  $('#share-img').src = canvas.toDataURL('image/png');
+  canvas.toBlob((b) => { shareBlob = b; }, 'image/png');
+  const last = v.lastBar?.close;
+  $('#share-text').value = `$${v.ticker.replace(/[^\w]/g, '')} · ${v.tf.label}${last != null ? ` · ${v.formatPrice(last)}` : ''}\n`;
+  $('#share-status').textContent = '';
+  shareModal.hidden = false;
+  syncShareCount();
+  $('#share-text').focus();
+}
+const syncShareCount = () => { $('#share-count').textContent = `${$('#share-text').value.length}/280`; };
+$('#share-text').addEventListener('input', syncShareCount);
+function downloadShare() {
+  if (!shareBlob) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(shareBlob);
+  link.download = shareName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+}
+$('#share-download').addEventListener('click', downloadShare);
+$('#share-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const status = $('#share-status');
+  let copied = false;
+  try {
+    if (shareBlob && navigator.clipboard?.write && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': shareBlob })]);
+      copied = true;
+    }
+  } catch { /* falls back to a download */ }
+  if (!copied) downloadShare();
+  window.open(`https://x.com/intent/post?text=${encodeURIComponent($('#share-text').value.trim())}`, '_blank', 'noopener');
+  status.textContent = copied ? t('share.copied') : t('share.downloaded');
+  status.className = 'form-note set-status ok';
+});
+shareModal.addEventListener('mousedown', (e) => { if (e.target === shareModal) shareModal.hidden = true; });
+shareModal.querySelector('.close').addEventListener('click', () => { shareModal.hidden = true; });
+shareModal.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') shareModal.hidden = true; });
 
 // Reloj y zona horaria (tz.js): la elegida se aplica al reloj y a los gráficos de brókers y cripto.
 function tickClock() {

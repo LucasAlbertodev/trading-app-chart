@@ -12,6 +12,25 @@ const TEXT = {
   up: (v) => t('alert.text.up', v),
   down: (v) => t('alert.text.down', v),
 };
+/** How often an alert may fire: once (then it stops), every time (with a cooldown), once a day. */
+export const REPEATS = ['once', 'every', 'daily'];
+export const REPEAT_COOLDOWN_MS = 60 * 1000;
+
+/**
+ * Whether an alert whose condition was just met fires now, and whether it stays active.
+ * 'every' waits REPEAT_COOLDOWN_MS between fires (a price wobbling around the level would
+ * otherwise fire on every tick); 'daily' fires at most once per calendar day (local time).
+ */
+export function fireDecision(a, now = Date.now()) {
+  const repeat = REPEATS.includes(a.repeat) ? a.repeat : 'once';
+  if (repeat === 'once') return { fire: true, keep: false };
+  const last = a.triggeredAt;
+  if (last == null) return { fire: true, keep: true };
+  if (repeat === 'every') return { fire: now - last >= REPEAT_COOLDOWN_MS, keep: true };
+  const day = (ms) => new Date(ms).toDateString();
+  return { fire: day(now) !== day(last), keep: true };
+}
+
 /** What an alert waits for, as a sentence: "AAPL crossing up 190.50". */
 export const alertText = (condition, symbol, price) => (TEXT[condition] || TEXT.cross)({ symbol, price });
 
@@ -34,8 +53,11 @@ export class AlertManager {
 
   get activeCount() { return this.items.filter((a) => a.active).length; }
 
-  add({ symbol, condition, price, message }) {
-    const a = { id: uid(), symbol, condition, price: Number(price), message: message || '', active: true, created: Date.now() };
+  add({ symbol, condition, price, message, repeat = 'once' }) {
+    const a = {
+      id: uid(), symbol, condition, price: Number(price), message: message || '', active: true, created: Date.now(),
+      repeat: REPEATS.includes(repeat) ? repeat : 'once', count: 0,
+    };
     this.items.unshift(a);
     this.save();
     return a;
@@ -46,7 +68,7 @@ export class AlertManager {
   rearm(id) {
     const a = this.items.find((x) => x.id === id);
     if (!a) return;
-    Object.assign(a, { active: true, triggeredAt: null, triggerPrice: null });
+    Object.assign(a, { active: true, triggeredAt: null, triggerPrice: null, count: 0 });
     this.last.delete(a.symbol);
     this.save();
   }
@@ -74,7 +96,10 @@ export class AlertManager {
       const up = prev < a.price && price >= a.price;
       const down = prev > a.price && price <= a.price;
       if ((a.condition === 'cross' && (up || down)) || (a.condition === 'up' && up) || (a.condition === 'down' && down)) {
-        Object.assign(a, { active: false, triggeredAt: Date.now(), triggerPrice: price });
+        const now = Date.now();
+        const { fire, keep } = fireDecision(a, now);
+        if (!fire) continue;
+        Object.assign(a, { active: keep, triggeredAt: now, triggerPrice: price, count: (a.count || 0) + 1 });
         fired = true;
         this.onTrigger?.(a);
       }

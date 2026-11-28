@@ -4,6 +4,9 @@
 
 import { t } from './i18n.js';
 import { fixed } from './util.js';
+import {
+  DASHES, TEXT_TOOLS, templates, magnetPrice, GANN_LEVELS, gannLabel, distToPath, atmRatio, stopFor, targetFor,
+} from './draw-tools.js';
 
 const FIB_LEVELS = [
   [0, '#8E8A82'], [0.236, '#EC5246'], [0.382, '#FF9800'], [0.5, '#4CAF50'],
@@ -26,6 +29,12 @@ export const TOOLS = {
   measure: { label: t('draw.tool.measure'), points: 2, color: '#4FA3F7' },
   long: { label: t('draw.tool.long'), points: 2, color: '#34B886' },
   short: { label: t('draw.tool.short'), points: 2, color: '#EC5246' },
+  // Added in AlbertosCharts
+  path: { label: t('draw.tool.path'), points: 'multi', color: '#4FA3F7' },
+  gann: { label: t('draw.tool.gann'), points: 2, color: '#FF9800' },
+  note: { label: t('draw.tool.note'), points: 1, color: '#4FA3F7' },
+  pricenote: { label: t('draw.tool.pricenote'), points: 2, color: '#4FA3F7' },
+  pricelevel: { label: t('draw.tool.pricelevel'), points: 1, color: '#E040FB' },
 };
 
 export const DRAW_COLORS = ['#4FA3F7', '#00BCD4', '#34B886', '#FFEB3B', '#FF9800', '#EC5246', '#E040FB', '#D9D5CD'];
@@ -93,6 +102,9 @@ export class DrawingLayer {
     this.bars = [];
     this.tfSec = 3600;
     this.group = 'h'; // grupo de visibilidad de la temporalidad actual
+    this.magnet = 'off'; // 'off' | 'weak' | 'strong' (draw-tools.js)
+    this.lockAll = false; // no drawing can be moved
+    this.hideAll = false; // drawings hidden (not deleted)
     this.chart = null;
     this.series = null;
     this.drag = null;
@@ -130,6 +142,7 @@ export class DrawingLayer {
       for (const d of this.items) {
         if (d.u) continue;
         for (const k of POINT_KEYS) if (d[k] && Number.isFinite(d[k].time)) d[k].time -= tz;
+        for (const q of d.pts || []) if (Number.isFinite(q.time)) q.time -= tz;
         d.u = 1;
         migrated = true;
       }
@@ -152,7 +165,32 @@ export class DrawingLayer {
   get selected() { return this.items.find((d) => d.id === this.selectedId) || null; }
 
   /** Los dibujos que se ven en la temporalidad actual. */
-  get shown() { return this.items.filter((d) => isVisibleIn(d, this.group)); }
+  get shown() { return this.hideAll ? [] : this.items.filter((d) => isVisibleIn(d, this.group)); }
+
+  setMagnet(mode) { this.magnet = mode; }
+  setLockAll(on) { this.lockAll = !!on; this._request?.(); }
+  setHideAll(on) { this.hideAll = !!on; if (on) this.select(null); this._changed(false); }
+
+  /** A drawing that can't be moved: locked on its own, or all drawings locked. */
+  isLocked(d) { return !!(d && (d.locked || this.lockAll)); }
+
+  /** Long/short: move the target so the position has this reward:risk (the stop stays). */
+  setSelectedRatio(ratio) {
+    const d = this.selected;
+    if (!d || (d.type !== 'long' && d.type !== 'short') || !(ratio > 0)) return;
+    d.p2 = { ...d.p2, price: targetFor(d.p1.price, d.p3.price, ratio) };
+    this._changed(true);
+    this.onSelect?.(d);
+  }
+
+  /** Applies a style (a template) to the selected drawing. */
+  applyStyle(style) {
+    const d = this.selected;
+    if (!d || !style) return;
+    Object.assign(d, style);
+    this._changed(true);
+    this.onSelect?.(d);
+  }
 
   /** Cambia en qué temporalidades se ve el dibujo seleccionado. vis: { m, h, D, W, M }. */
   setSelectedVis(vis) {
@@ -184,6 +222,7 @@ export class DrawingLayer {
   }
 
   cancel() {
+    if (this.pending?.type === 'path' && this.pending.pts.length > 2) return this.finish();
     if (this.pending) { this.pending = null; this._finishTool(); return true; }
     if (this.selectedId) { this.select(null); return true; }
     return false;
@@ -206,7 +245,7 @@ export class DrawingLayer {
 
   _changed(save) {
     if (save && this.key) store.save(this.key, this.items);
-    this._axisViews = this.shown.filter((d) => d.type === 'hline' || d.type === 'hray').map((d) => ({
+    this._axisViews = this.shown.filter((d) => d.type === 'hline' || d.type === 'hray' || d.type === 'pricelevel').map((d) => ({
       coordinate: () => this.series?.priceToCoordinate(d.p1.price) ?? -1000,
       text: () => this.formatPrice(d.p1.price),
       textColor: () => '#FFFFFF',
@@ -276,11 +315,16 @@ export class DrawingLayer {
   _y(price) { return this.series.priceToCoordinate(price); }
 
   /** Chart position under (x, y) in the price pane, with time snapped to a bar. */
-  _point(x, y, snap = true) {
+  _point(x, y, snap = true, magnet = false) {
     if (!this.series || !this.chart) return null;
     const logical = this.chart.timeScale().coordinateToLogical(x);
-    const price = this.series.coordinateToPrice(y);
+    let price = this.series.coordinateToPrice(y);
     if (logical == null || price == null) return null;
+    if (magnet && this.magnet !== 'off') {
+      // Snap to the open, high, low or close of the bar under the pointer.
+      const bar = this.bars[Math.round(logical)];
+      price = magnetPrice(bar, price, y, (p) => this.series.priceToCoordinate(p), this.magnet);
+    }
     return { logical, time: this.timeFromLogical(snap ? Math.round(logical) : logical), price };
   }
 
@@ -292,6 +336,26 @@ export class DrawingLayer {
   }
 
   // --- creating drawings ----------------------------------------------------------
+  /** A new drawing of the current tool at p, with the tool's default template applied. */
+  _newItem(p) {
+    const spec = TOOLS[this.tool];
+    const item = { id: crypto.randomUUID(), type: this.tool, p1: p, p2: { ...p }, color: spec.color, u: 1 };
+    Object.assign(item, templates.defaultStyle(this.tool) || {});
+    const vis = this._newVis();
+    if (vis) item.vis = vis;
+    if (this.tool === 'text') item.text = t('draw.tool.text');
+    if (this.tool === 'note') item.text = t('draw.noteDefault');
+    return item;
+  }
+
+  _commit(item) {
+    this.items.push(item);
+    this.pending = null;
+    this._changed(true);
+    this._finishTool();
+    this.select(item.id);
+  }
+
   /** Returns true when the click was used by the drawing layer. */
   handleClick(param) {
     if (this.tool === 'cursor') {
@@ -301,23 +365,40 @@ export class DrawingLayer {
       return !!hit;
     }
     if (!param.point) return false;
-    const pt = this._point(param.point.x, param.point.y);
+    const pt = this._point(param.point.x, param.point.y, true, true);
     if (!pt) return false;
     const p = { time: pt.time, price: pt.price };
     const spec = TOOLS[this.tool];
+
+    // Path: every click adds a point; a click on the last point (or a double-click) finishes it.
+    if (spec.points === 'multi') {
+      if (!this.pending) {
+        this.pending = { ...this._newItem(p), pts: [p, { ...p }] };
+        this._request?.();
+        return true;
+      }
+      const pts = this.pending.pts;
+      const last = pts[pts.length - 2];
+      const lx = this._x(last.time), ly = this._y(last.price);
+      if (pts.length > 2 && lx != null && Math.hypot(lx - param.point.x, ly - param.point.y) <= HANDLE_PX) return this.finish();
+      pts[pts.length - 1] = p;
+      pts.push({ ...p });
+      this._request?.();
+      return true;
+    }
+
     if (spec.points === 1) {
-      const item = { id: crypto.randomUUID(), type: this.tool, p1: p, p2: { ...p }, color: spec.color, u: 1 };
-      const vis = this._newVis();
-      if (vis) item.vis = vis;
-      if (this.tool === 'text') item.text = t('draw.tool.text');
-      this.items.push(item);
-      this._changed(true);
-      this._finishTool();
-      this.select(item.id);
+      const item = this._newItem(p);
+      if (this.tool === 'note') {
+        // The note's box starts up and to the right of the point it refers to.
+        const box = this._point(param.point.x + 36, param.point.y - 56, false);
+        if (box) item.p2 = { time: box.time, price: box.price };
+      }
+      this._commit(item);
       return true;
     }
     if (!this.pending) {
-      this.pending = { id: crypto.randomUUID(), type: this.tool, p1: p, p2: { ...p }, color: spec.color, step: 1, u: 1 };
+      this.pending = { ...this._newItem(p), step: 1 };
       if (this.tool === 'channel') this.pending.p3 = { ...p };
       this._request?.();
       return true;
@@ -333,26 +414,34 @@ export class DrawingLayer {
     else this.pending.p2 = p;
     const item = this.pending;
     delete item.step;
-    const vis = this._newVis();
-    if (vis) item.vis = vis;
     if (item.type === 'long' || item.type === 'short') {
-      // Stop starts at the same distance on the other side (1:1 risk/reward); drag it to adjust.
-      item.p3 = { time: item.p1.time, price: item.p1.price - (item.p2.price - item.p1.price) };
+      // The stop goes on the other side, at the risk:reward chosen for new positions (1:1 by default).
+      item.p3 = { time: item.p1.time, price: stopFor(item.p1.price, item.p2.price, atmRatio.get()) };
     }
-    this.items.push(item);
-    this.pending = null;
-    this._changed(true);
-    this._finishTool();
-    this.select(item.id);
+    this._commit(item);
+    return true;
+  }
+
+  /** Finishes a path being drawn (Enter, double-click or a click on its last point). */
+  finish() {
+    const d = this.pending;
+    if (!d || d.type !== 'path') return false;
+    const pts = d.pts.slice(0, -1); // the last one follows the pointer
+    if (pts.length < 2) { this.pending = null; this._finishTool(); return true; }
+    d.pts = pts;
+    d.p1 = { ...pts[0] };
+    d.p2 = { ...pts[pts.length - 1] };
+    this._commit(d);
     return true;
   }
 
   handleMove(param) {
     if (!this.pending || !param.point) return;
-    const pt = this._point(param.point.x, param.point.y);
+    const pt = this._point(param.point.x, param.point.y, true, true);
     if (!pt) return;
     const p = { time: pt.time, price: pt.price };
-    if (this.pending.type === 'channel' && this.pending.step === 2) this.pending.p3 = p;
+    if (this.pending.type === 'path') this.pending.pts[this.pending.pts.length - 1] = p;
+    else if (this.pending.type === 'channel' && this.pending.step === 2) this.pending.p3 = p;
     else this.pending.p2 = p;
     this._request?.();
   }
@@ -363,8 +452,10 @@ export class DrawingLayer {
     const x1 = this._x(d.p1.time), y1 = this._y(d.p1.price);
     switch (d.type) {
       case 'hline': pts.push(['p1', this.chart.timeScale().width() / 2, y1]); break;
+      case 'pricelevel': pts.push(['p1', 70, y1]); break;
       case 'hray': case 'text': pts.push(['p1', x1, y1]); break;
       case 'vline': pts.push(['p1', x1, 40]); break;
+      case 'path': (d.pts || []).forEach((q, i) => pts.push([`pts.${i}`, this._x(q.time), this._y(q.price)])); break;
       case 'long': case 'short':
         pts.push(['p1', x1, y1], ['p2', this._x(d.p2.time), this._y(d.p2.price)], ['p3', x1, this._y(d.p3.price)]);
         break;
@@ -379,11 +470,14 @@ export class DrawingLayer {
     return pts.filter(([, x, y]) => x != null && y != null);
   }
 
-  /** Starts dragging when (x, y) is on the selected drawing's handle or on any drawing. */
+  /**
+   * Starts dragging when (x, y) is on the selected drawing's handle or on any drawing.
+   * Locked drawings (one by one, or all) can be selected but not moved.
+   */
   beginDrag(x, y) {
     if (this.tool !== 'cursor' || !this.series) return false;
     const sel = this.selected;
-    if (sel) {
+    if (sel && !this.isLocked(sel)) {
       const h = this._handles(sel).find(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX);
       if (h) { this.drag = { item: sel, handle: h[0], start: this._point(x, y, false), orig: clone(sel) }; return !!this.drag.start; }
     }
@@ -391,6 +485,7 @@ export class DrawingLayer {
     if (!id) return false;
     this.select(id);
     const item = this.selected;
+    if (this.isLocked(item)) return false;
     this.drag = { item, handle: 'body', start: this._point(x, y, false), orig: clone(item) };
     return !!this.drag.start;
   }
@@ -398,20 +493,30 @@ export class DrawingLayer {
   dragMove(x, y) {
     const d = this.drag;
     if (!d) return;
-    const pt = this._point(x, y, false);
-    if (!pt) return;
     const { item, orig } = d;
     if (d.handle === 'body') {
+      const pt = this._point(x, y, false);
+      if (!pt) return;
       const dl = Math.round(pt.logical - d.start.logical);
       const dp = pt.price - d.start.price;
-      for (const k of POINT_KEYS) {
-        if (!orig[k]) continue;
-        item[k] = { time: this.timeFromLogical(this.logicalFromTime(orig[k].time) + dl), price: orig[k].price + dp };
-      }
-    } else if (d.handle === 'p3' && (item.type === 'long' || item.type === 'short')) {
+      const move = (q) => ({ time: this.timeFromLogical(this.logicalFromTime(q.time) + dl), price: q.price + dp });
+      for (const k of POINT_KEYS) if (orig[k]) item[k] = move(orig[k]);
+      if (orig.pts) item.pts = orig.pts.map(move);
+      this._changed(false);
+      return;
+    }
+    const pt = this._point(x, y, false, true); // handles snap with the magnet
+    if (!pt) return;
+    const p = { time: this.timeFromLogical(Math.round(pt.logical)), price: pt.price };
+    if (d.handle === 'p3' && (item.type === 'long' || item.type === 'short')) {
       item.p3 = { time: item.p1.time, price: pt.price };
+    } else if (d.handle.startsWith('pts.')) {
+      const i = Number(d.handle.slice(4));
+      item.pts[i] = p;
+      item.p1 = { ...item.pts[0] };
+      item.p2 = { ...item.pts[item.pts.length - 1] };
     } else {
-      item[d.handle] = { time: this.timeFromLogical(Math.round(pt.logical)), price: pt.price };
+      item[d.handle] = p;
     }
     this._changed(false);
   }
@@ -438,11 +543,19 @@ export class DrawingLayer {
     const x2 = this._x(d.p2.time), y2 = this._y(d.p2.price);
     if (y1 == null) return null;
     const inBox = (ax, ay, bx, by) => x >= Math.min(ax, bx) && x <= Math.max(ax, bx) && y >= Math.min(ay, by) && y <= Math.max(ay, by);
+    const inRect = (r) => r && x >= r.x - 2 && x <= r.x + r.w + 2 && y >= r.y - 2 && y <= r.y + r.h + 2;
     switch (d.type) {
       case 'hline': return Math.abs(y - y1);
+      case 'pricelevel': return inRect(d._box) ? 0 : Math.abs(y - y1);
       case 'hray': return x1 != null && x >= x1 - HIT_PX ? Math.abs(y - y1) : null;
       case 'vline': return x1 == null ? null : Math.abs(x - x1);
-      case 'text': return x1 != null && x >= x1 - 4 && x <= x1 + (d._w || 40) + 4 && y >= y1 - 16 && y <= y1 + 4 ? 0 : null;
+      case 'text': return inRect(d._box) ? 0 : null;
+      case 'note': return inRect(d._box) ? 0 : x1 != null && Math.hypot(x - x1, y - y1) <= HIT_PX ? 0 : null;
+      case 'pricenote':
+        if (inRect(d._box)) return 0;
+        return x1 == null || x2 == null || y2 == null ? null : distToSegment(x, y, x1, y1, x2, y2);
+      case 'path':
+        return distToPath((d.pts || []).map((q) => [this._x(q.time), this._y(q.price)]), x, y);
       case 'trend': case 'arrow':
         return x1 == null || x2 == null || y2 == null ? null : distToSegment(x, y, x1, y1, x2, y2);
       case 'ray': case 'extended': {
@@ -450,7 +563,7 @@ export class DrawingLayer {
         const [a, b, c, e] = extend(x1, y1, x2, y2, d.type === 'extended');
         return distToSegment(x, y, a, b, c, e);
       }
-      case 'rect': case 'measure':
+      case 'rect': case 'measure': case 'gann':
         return x1 == null || x2 == null || y2 == null ? null : inBox(x1, y1, x2, y2) ? 0 : null;
       case 'long': case 'short': {
         const y3 = this._y(d.p3.price);
@@ -496,27 +609,67 @@ export class DrawingLayer {
     });
   }
 
-  _label(ctx, text, x, y, bg, align = 'center') {
-    ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, sans-serif';
+  _label(ctx, text, x, y, bg, align = 'center', size = 11, color = '#FFFFFF') {
+    ctx.font = `600 ${size}px -apple-system, "Segoe UI", Roboto, sans-serif`;
     const lines = String(text).split('\n');
+    const lh = Math.round(size * 1.35);
     const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 12;
-    const h = lines.length * 15 + 6;
+    const h = lines.length * lh + 6;
     const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     ctx.fillStyle = bg;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(left, y - h / 2, w, h, 4); else ctx.rect(left, y - h / 2, w, h);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = color;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    lines.forEach((l, k) => ctx.fillText(l, left + 6, y - h / 2 + 3 + 7.5 + k * 15));
+    lines.forEach((l, k) => ctx.fillText(l, left + 6, y - h / 2 + 3 + lh / 2 + k * lh));
+    return { x: left, y: y - h / 2, w, h };
+  }
+
+  /** Text with an optional background, top-left at (x, y). Returns its box (for clicks). */
+  _textBlock(ctx, d, text, x, y, { boxed = false } = {}) {
+    const size = d.textSize ?? (d.type === 'text' ? 14 : 13);
+    ctx.font = `600 ${size}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const lines = String(text).split('\n');
+    const lh = Math.round(size * 1.3);
+    const w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const pad = boxed || d.bg ? 6 : 0;
+    const box = { x: x - pad, y: y - pad, w: w + pad * 2, h: lines.length * lh + pad * 2 };
+    if (boxed) {
+      ctx.fillStyle = this.theme.bg;
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(box.x, box.y, box.w, box.h, 6); else ctx.rect(box.x, box.y, box.w, box.h);
+      ctx.fill();
+      ctx.stroke();
+      if (d.bg !== false) { ctx.fillStyle = rgba(d.color, 0.14); ctx.fill(); }
+    } else if (d.bg) {
+      ctx.fillStyle = rgba(d.color, 0.18);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(box.x, box.y, box.w, box.h, 4); else ctx.rect(box.x, box.y, box.w, box.h);
+      ctx.fill();
+    } else {
+      ctx.shadowColor = this.theme.bg;
+      ctx.shadowBlur = 4;
+    }
+    ctx.fillStyle = boxed ? this.theme.text : d.color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    lines.forEach((l, k) => ctx.fillText(l, x, y + k * lh));
+    ctx.shadowBlur = 0;
+    return box;
   }
 
   _drawItem(ctx, d, size, active) {
     const x1 = this._x(d.p1.time), y1 = this._y(d.p1.price);
     const x2 = this._x(d.p2.time), y2 = this._y(d.p2.price);
     if (y1 == null) return;
-    ctx.lineWidth = 2;
+    const width = (def) => d.width ?? def;
+    const dash = DASHES[d.dash] || [];
+    ctx.lineWidth = width(2);
+    ctx.setLineDash(dash);
     ctx.strokeStyle = d.color;
     ctx.fillStyle = d.color;
     ctx.font = '11px -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -525,22 +678,58 @@ export class DrawingLayer {
     switch (d.type) {
       case 'hline': line(0, y1, size.width, y1); break;
       case 'hray': if (x1 != null) line(x1, y1, size.width, y1); break;
-      case 'vline': if (x1 != null) { ctx.lineWidth = 1.5; line(x1, 0, x1, size.height); } break;
+      case 'vline': if (x1 != null) { ctx.lineWidth = width(1.5); line(x1, 0, x1, size.height); } break;
+      case 'pricelevel': {
+        ctx.lineWidth = width(1);
+        if (!d.dash) ctx.setLineDash(DASHES.dashed);
+        line(0, y1, size.width, y1);
+        ctx.setLineDash([]);
+        const txt = d.text ? `${d.text}  ${this.formatPrice(d.p1.price)}` : this.formatPrice(d.p1.price);
+        d._box = this._label(ctx, txt, 8, y1, d.color, 'left', d.textSize ?? 11);
+        break;
+      }
       case 'text': {
         if (x1 == null) break;
-        ctx.font = '600 14px -apple-system, "Segoe UI", Roboto, sans-serif';
-        ctx.textBaseline = 'alphabetic';
-        ctx.shadowColor = this.theme.bg;
-        ctx.shadowBlur = 4;
-        const text = d.text || t('draw.tool.text');
-        ctx.fillText(text, x1, y1);
-        d._w = ctx.measureText(text).width;
+        ctx.setLineDash([]);
+        const size14 = d.textSize ?? 14;
+        d._box = this._textBlock(ctx, d, d.text || t('draw.tool.text'), x1, y1 - size14);
+        break;
+      }
+      case 'note': {
+        if (x1 == null || x2 == null || y2 == null) break;
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1;
+        line(x1, y1, x2, y2);
+        ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+        d._box = this._textBlock(ctx, d, d.text || t('draw.noteDefault'), x2 + 6, y2 + 6, { boxed: true });
+        break;
+      }
+      case 'pricenote': {
+        if (x1 == null || x2 == null || y2 == null) break;
+        ctx.lineWidth = width(1);
+        line(x1, y1, x2, y2);
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+        const txt = d.text ? `${d.text}\n${this.formatPrice(d.p1.price)}` : this.formatPrice(d.p1.price);
+        d._box = this._label(ctx, txt, x2, y2, d.color, x2 >= x1 ? 'left' : 'right', d.textSize ?? 12);
         break;
       }
       default: break;
     }
-    if (['hline', 'hray', 'vline', 'text'].includes(d.type)) {
-      if (active) for (const [, hx, hy] of this._handles(d)) this._handle(ctx, hx, hy, d.color);
+    if (['hline', 'hray', 'vline', 'text', 'pricelevel', 'note', 'pricenote'].includes(d.type)) {
+      if (active) this._handlesOf(ctx, d);
+      return;
+    }
+
+    if (d.type === 'path') {
+      const pts = (d.pts || []).map((q) => [this._x(q.time), this._y(q.price)]).filter(([a, b]) => a != null && b != null);
+      if (pts.length > 1) {
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        pts.forEach(([a, b], i) => (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)));
+        ctx.stroke();
+      }
+      if (active) this._handlesOf(ctx, d);
       return;
     }
     if (x1 == null || x2 == null || y2 == null) return;
@@ -550,6 +739,7 @@ export class DrawingLayer {
       case 'ray': case 'extended': { const [a, b, c, e] = extend(x1, y1, x2, y2, d.type === 'extended'); line(a, b, c, e); break; }
       case 'arrow': {
         line(x1, y1, x2, y2);
+        ctx.setLineDash([]);
         const ang = Math.atan2(y2 - y1, x2 - x1), s = 12;
         ctx.beginPath();
         ctx.moveTo(x2, y2);
@@ -562,9 +752,38 @@ export class DrawingLayer {
       case 'rect':
         ctx.fillStyle = rgba(d.color, 0.15);
         ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
-        ctx.lineWidth = 1;
+        ctx.lineWidth = width(1);
         ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
         break;
+      case 'gann': {
+        // Gann box: divisions of price and time (0, 1/4, 1/3, 1/2, 2/3, 3/4, 1) and the two main diagonals.
+        const left = Math.min(x1, x2), right = Math.max(x1, x2), top = Math.min(y1, y2), bottom = Math.max(y1, y2);
+        const w = right - left, h = bottom - top;
+        ctx.fillStyle = rgba(d.color, 0.06);
+        ctx.fillRect(left, top, w, h);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([]);
+        ctx.font = '10px -apple-system, "Segoe UI", Roboto, sans-serif';
+        for (const l of GANN_LEVELS) {
+          const edge = l === 0 || l === 1;
+          ctx.strokeStyle = rgba(d.color, edge ? 0.9 : 0.45);
+          ctx.setLineDash(edge ? dash : [3, 3]);
+          line(left + w * l, top, left + w * l, bottom);
+          line(left, top + h * l, right, top + h * l);
+          ctx.setLineDash([]);
+          ctx.fillStyle = rgba(d.color, 0.9);
+          ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+          if (w > 260 || edge) ctx.fillText(gannLabel(l), left + w * l, bottom + 3);
+          ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+          if (h > 140 || edge) ctx.fillText(gannLabel(1 - l), left - 4, top + h * l);
+        }
+        ctx.strokeStyle = d.color;
+        ctx.lineWidth = width(1.5);
+        ctx.setLineDash(dash);
+        line(x1, y1, x2, y2);
+        line(x1, y2, x2, y1);
+        break;
+      }
       case 'channel': {
         const off = d.p3.price - this._linePriceAt(d.p1, d.p2, d.p3.time);
         const ya = this._y(d.p1.price + off), yb = this._y(d.p2.price + off);
@@ -581,6 +800,7 @@ export class DrawingLayer {
       case 'fib': {
         const left = Math.min(x1, x2), right = Math.max(x1, x2);
         let prevY = null;
+        ctx.setLineDash([]);
         for (const [lvl, color] of FIB_LEVELS) {
           const price = d.p2.price + (d.p1.price - d.p2.price) * lvl;
           const y = this._y(price);
@@ -607,6 +827,7 @@ export class DrawingLayer {
       case 'measure': {
         const up = d.p2.price >= d.p1.price;
         const col = up ? '#4FA3F7' : '#EC5246';
+        ctx.setLineDash([]);
         ctx.fillStyle = rgba(col, 0.15);
         ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
         ctx.strokeStyle = col;
@@ -627,6 +848,7 @@ export class DrawingLayer {
       case 'long': case 'short': {
         const y3 = this._y(d.p3.price);
         if (y3 == null) break;
+        ctx.setLineDash([]);
         const left = Math.min(x1, x2), w = Math.abs(x2 - x1);
         ctx.fillStyle = 'rgba(52, 184, 134, 0.2)';
         ctx.fillRect(left, Math.min(y1, y2), w, Math.abs(y2 - y1));
@@ -646,16 +868,23 @@ export class DrawingLayer {
       }
       default: break;
     }
-    if (active) for (const [, hx, hy] of this._handles(d)) this._handle(ctx, hx, hy, d.color);
+    if (active) this._handlesOf(ctx, d);
   }
 
-  _handle(ctx, x, y, color) {
+  /** Handles of a selected drawing: round to drag, square when it's locked. */
+  _handlesOf(ctx, d) {
+    const locked = this.isLocked(d);
+    ctx.setLineDash([]);
+    for (const [, hx, hy] of this._handles(d)) this._handle(ctx, hx, hy, d.color, locked);
+  }
+
+  _handle(ctx, x, y, color, square = false) {
     ctx.beginPath();
-    ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = this.theme.bg;
+    if (square) ctx.rect(x - 4, y - 4, 8, 8); else ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = square ? color : this.theme.bg;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = square ? this.theme.bg : color;
     ctx.stroke();
   }
 }

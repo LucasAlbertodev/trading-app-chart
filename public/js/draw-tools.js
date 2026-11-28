@@ -1,0 +1,165 @@
+// Drawing helpers with no chart or DOM: styles, templates, the magnet, Gann levels, path
+// geometry and position risk:reward ("ATM") maths. Unit-tested in test/draw-tools.test.mjs.
+
+// --- styles --------------------------------------------------------------------
+/** The style properties a drawing (and a template) can have. */
+export const STYLE_KEYS = ['color', 'width', 'dash', 'textSize', 'bg'];
+export const WIDTHS = [1, 2, 3, 4];
+export const DASHES = { solid: [], dashed: [6, 4], dotted: [2, 3] };
+export const TEXT_SIZES = [11, 13, 14, 16, 20, 24];
+/** Tools that show text, and so have a text size (and background for text and notes). */
+export const TEXT_TOOLS = new Set(['text', 'note', 'pricenote', 'pricelevel']);
+
+/** Only valid style values: anything else is dropped. */
+export function cleanStyle(s = {}) {
+  const out = {};
+  if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) out.color = s.color;
+  if (WIDTHS.includes(Number(s.width))) out.width = Number(s.width);
+  if (Object.hasOwn(DASHES, s.dash)) out.dash = s.dash;
+  if (TEXT_SIZES.includes(Number(s.textSize))) out.textSize = Number(s.textSize);
+  if (typeof s.bg === 'boolean') out.bg = s.bg;
+  return out;
+}
+
+/** The style part of a drawing. */
+export const styleOf = (d) => cleanStyle(Object.fromEntries(STYLE_KEYS.map((k) => [k, d[k]])));
+
+// --- templates -------------------------------------------------------------------
+// Saved per tool type: { list: { [type]: [{ name, style }] }, defaults: { [type]: name } }.
+const TPL_KEY = 'wickline.drawTemplates';
+const ls = () => (typeof localStorage !== 'undefined' ? localStorage : null);
+
+function readTemplates() {
+  try {
+    const raw = JSON.parse(ls()?.getItem(TPL_KEY) || 'null');
+    if (raw && typeof raw === 'object') return { list: raw.list || {}, defaults: raw.defaults || {} };
+  } catch { /* fresh */ }
+  return { list: {}, defaults: {} };
+}
+function writeTemplates(t) { try { ls()?.setItem(TPL_KEY, JSON.stringify(t)); } catch { /* full */ } }
+
+export const templates = {
+  /** [{ name, style }] saved for a tool type. */
+  list(type) { return readTemplates().list[type] || []; },
+  /** Saves (or replaces) a template from a drawing's style. Returns its cleaned name, or null. */
+  save(type, name, style) {
+    const n = String(name || '').trim().slice(0, 40);
+    if (!n) return null;
+    const t = readTemplates();
+    const list = (t.list[type] || []).filter((x) => x.name !== n);
+    list.push({ name: n, style: cleanStyle(style) });
+    t.list[type] = list.sort((a, b) => a.name.localeCompare(b.name));
+    writeTemplates(t);
+    return n;
+  },
+  remove(type, name) {
+    const t = readTemplates();
+    t.list[type] = (t.list[type] || []).filter((x) => x.name !== name);
+    if (t.defaults[type] === name) delete t.defaults[type];
+    writeTemplates(t);
+  },
+  get(type, name) { return this.list(type).find((x) => x.name === name)?.style || null; },
+  /** The template new drawings of this type start with (null = the tool's own look). */
+  setDefault(type, name) {
+    const t = readTemplates();
+    if (name && (t.list[type] || []).some((x) => x.name === name)) t.defaults[type] = name;
+    else delete t.defaults[type];
+    writeTemplates(t);
+  },
+  defaultName(type) { return readTemplates().defaults[type] || null; },
+  defaultStyle(type) { const n = this.defaultName(type); return n ? this.get(type, n) : null; },
+};
+
+// --- magnet ---------------------------------------------------------------------
+export const MAGNET_MODES = ['off', 'weak', 'strong'];
+/** px within which the weak magnet snaps. */
+export const MAGNET_PX = 14;
+
+/**
+ * Price a drawing point snaps to: the bar's open, high, low or close nearest to the pointer.
+ * weak: only when that price is within MAGNET_PX pixels of the pointer; strong: always.
+ * toY(price) → pixel y. Returns the original price when nothing snaps.
+ */
+export function magnetPrice(bar, price, y, toY, mode) {
+  if (!bar || mode === 'off' || !mode) return price;
+  let best = null, bestD = Infinity;
+  for (const p of [bar.open, bar.high, bar.low, bar.close]) {
+    const py = toY(p);
+    if (py == null || !Number.isFinite(p)) continue;
+    const d = Math.abs(py - y);
+    if (d < bestD) { best = p; bestD = d; }
+  }
+  if (best == null) return price;
+  return mode === 'strong' || bestD <= MAGNET_PX ? best : price;
+}
+
+// --- Gann box --------------------------------------------------------------------
+/** Divisions of a Gann box, on both price and time. */
+export const GANN_LEVELS = [0, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1];
+export const gannLabel = (l) => ({ 0: '0', 0.25: '1/4', 0.5: '1/2', 0.75: '3/4', 1: '1' })[l] ?? (l < 0.5 ? '1/3' : '2/3');
+
+// --- geometry ---------------------------------------------------------------------
+export function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/** Distance from (x, y) to a polyline [[x, y], …] (null points are skipped). */
+export function distToPath(pts, x, y) {
+  const ok = pts.filter(([a, b]) => a != null && b != null);
+  if (ok.length === 1) return Math.hypot(x - ok[0][0], y - ok[0][1]);
+  let m = Infinity;
+  for (let i = 1; i < ok.length; i++) m = Math.min(m, distToSegment(x, y, ok[i - 1][0], ok[i - 1][1], ok[i][0], ok[i][1]));
+  return m;
+}
+
+// --- positions: risk:reward ("ATM") --------------------------------------------------
+export const RR_PRESETS = [1, 1.5, 2, 3];
+const RR_KEY = 'wickline.atmRatio';
+
+/** The risk:reward new long/short positions start with (1 = 1:1). */
+export const atmRatio = {
+  get() { const v = Number(ls()?.getItem(RR_KEY)); return v >= 0.1 && v <= 20 ? v : 1; },
+  set(v) { const n = Number(v); if (n >= 0.1 && n <= 20) ls()?.setItem(RR_KEY, String(n)); },
+};
+
+/** Stop price for an entry and target at a given reward:risk ratio (the stop is on the other side). */
+export function stopFor(entry, target, ratio) {
+  const r = Number(ratio) > 0 ? Number(ratio) : 1;
+  return entry - (target - entry) / r;
+}
+
+/** Target price for an entry and stop at a given reward:risk ratio. */
+export function targetFor(entry, stop, ratio) {
+  const r = Number(ratio) > 0 ? Number(ratio) : 1;
+  return entry + (entry - stop) * r;
+}
+
+/** Reward:risk of a position drawing (p1 entry, p2 target, p3 stop). */
+export function ratioOf(d) {
+  const risk = Math.abs(d.p3.price - d.p1.price);
+  return risk ? Math.abs(d.p2.price - d.p1.price) / risk : 0;
+}
+
+/**
+ * Paper order for a long/short drawing at the current price: a market order when the entry is
+ * within half a tick-ish of the market, else a limit (better price) or stop (worse price).
+ */
+export function orderForPosition(d, marketPrice) {
+  const side = d.type === 'long' ? 'buy' : 'sell';
+  const entry = d.p1.price;
+  let type = 'market';
+  if (Number.isFinite(marketPrice) && Math.abs(entry - marketPrice) > Math.abs(marketPrice) * 1e-6) {
+    const better = side === 'buy' ? entry < marketPrice : entry > marketPrice;
+    type = better ? 'limit' : 'stop';
+  }
+  return { side, type, price: type === 'market' ? null : entry, sl: d.p3.price, tp: d.p2.price };
+}
+
+/** Order type for a buy/sell at a clicked price (from the chart's right-click menu). */
+export function orderTypeAt(side, price, marketPrice) {
+  const better = side === 'buy' ? price < marketPrice : price > marketPrice;
+  return better ? 'limit' : 'stop';
+}

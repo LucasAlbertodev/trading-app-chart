@@ -251,6 +251,24 @@ Los días y las horas siguen la zona horaria elegida en el reloj.
   3. Opcional: marca **Dibujos nuevos: solo en el tipo de temporalidad actual** para que sea el comportamiento por defecto de los dibujos nuevos.
 
 
+### 6.3 Herramientas de dibujo, plantillas y órdenes visuales
+
+| Herramienta u opción | Cómo se usa |
+| --- | --- |
+| **Caja de Gann** (`Alt+G`) | Dos clics. Divisiones 0, 1/4, 1/3, 1/2, 2/3, 3/4 y 1 en precio y tiempo, más las diagonales |
+| **Trayectoria** (`Alt+P`) | Cada clic añade un punto; doble clic, otro clic en el último punto o `Enter` para terminar |
+| **Texto** (`Alt+X`) y **Nota de texto** (`Alt+N`) | Varias líneas, tamaño de texto y fondo. La nota es una caja con una flecha hacia la vela |
+| **Nota de precio** y **Nivel de precio** (`Alt+L`) | Una etiqueta que muestra el precio exacto, con tu propio texto si quieres |
+| **Estilo** | Selecciona un dibujo: color, grosor (1–4 px), línea continua / discontinua / punteada, tamaño del texto |
+| **Plantillas** | Selecciona un dibujo → **Plantillas** → guarda su estilo con un nombre. Marca **Por defecto** para que los dibujos nuevos de esa herramienta empiecen con él |
+| **Imán** (barra izquierda) | Desactivado → suave (se ajusta cerca de la apertura, máximo, mínimo o cierre) → fuerte (siempre se ajusta) |
+| **Bloqueo** | 🔒 en un dibujo lo bloquea; el botón de la barra bloquea todos. Los bloqueados se pueden seleccionar pero no mover |
+| **Ocultar todo** (barra izquierda) | Oculta todos los dibujos sin borrarlos |
+| **Posiciones: beneficio:riesgo (ATM)** | En un dibujo largo/corto: 1:1, 1:1.5, 1:2, 1:3 o tu propio ratio. Se mueve el objetivo, el stop se queda, y las posiciones nuevas empiezan con el último ratio elegido |
+| **Órdenes visuales** | **Orden paper** en un dibujo largo/corto la coloca como orden simulada con su stop y objetivo. Con clic derecho en el gráfico: compra/venta paper limitada o stop en ese precio. Solo simuladas: nunca órdenes reales |
+| **Repetición de alertas** | En el diálogo de alerta: solo una vez, cada vez (como mucho una por minuto) o una vez al día |
+| **Publicar en X** | Clic derecho → **Publicar en X…**: se copia la imagen del gráfico y X se abre con un texto preparado. Tú pegas la imagen y lo publicas |
+
 ---
 
 ## 7. Aceleración por GPU
@@ -380,6 +398,8 @@ public/js/tz.js          Zonas horarias (todas las IANA, desfases con horario de
 public/js/drawings.js    Dibujos, con visibilidad por temporalidad
 test/brokers.test.mjs    Tests de brókers y de seguridad del servidor (APIs simuladas, sin red)
 test/journal.test.mjs    Tests del journal, las estadísticas, las zonas horarias y la visibilidad de dibujos
+test/draw-tools.test.mjs Herramientas de dibujo v2: plantillas, imán, Gann, trayectoria, notas, bloqueo, R:R, órdenes, repetición de alertas
+test/e2e-drawing.mjs     Test de punta a punta de los dibujos en la app real (npm run test:e2e:drawing)
 docs/upstream/           Documentación original de Wickline
 ```
 

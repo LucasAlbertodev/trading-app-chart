@@ -335,6 +335,10 @@
           <select id="al-cond" class="field"><option value="cross" data-i18n="alert.cond.cross">Crossing</option><option value="up" data-i18n="alert.cond.up">Crossing up</option><option value="down" data-i18n="alert.cond.down">Crossing down</option></select>
         </label>
         <label><span data-i18n="common.price">Price</span><input id="al-price" class="field" type="number" step="any" required></label>
+        <label><span data-i18n="alert.repeatLabel">Trigger</span><select id="al-repeat" class="field">
+          <option value="once" data-i18n="alert.repeat.once">Only once</option>
+          <option value="every" data-i18n="alert.repeat.every">Every time (at most once a minute)</option>
+          <option value="daily" data-i18n="alert.repeat.daily">Once a day</option></select></label>
         <label><span data-i18n="alert.message">Message</span><input id="al-msg" class="field" placeholder="Optional note" data-i18n-placeholder="alert.notePh" maxlength="120"></label>
         <p class="form-note" data-i18n="alert.formNote">Alerts are checked against live prices while AlbertosCharts is open in a tab. You'll get a sound, an on-screen message and, if you allow it, a desktop notification.</p>
         <div class="pop-actions"><button type="button" class="btn-ghost close" data-i18n="common.cancel">Cancel</button><button type="submit" class="btn-primary" data-i18n="common.create">Create</button></div>
@@ -452,6 +456,18 @@
     </div>
   </div>
 
+  <div id="share-modal" class="modal" hidden>
+    <div class="modal-card share-card" role="dialog" aria-label="Post on X" data-i18n-aria-label="share.title">
+      <div class="modal-head"><span data-i18n="share.title">Post on X</span><button class="close" aria-label="Close" data-i18n-aria-label="common.close">×</button></div>
+      <form id="share-form" class="form">
+        <img id="share-img" class="share-img" alt="">
+        <textarea id="share-text" class="field" rows="3" maxlength="280"></textarea>
+        <p class="form-note"><span data-i18n="share.note">The image is copied to your clipboard and X opens in your browser with this text. Paste the image there (Cmd+V / Ctrl+V) and post it yourself.</span> <span id="share-count" class="muted"></span></p>
+        <p id="share-status" class="form-note set-status"></p>
+        <div class="pop-actions"><button type="button" id="share-download" class="btn-ghost" data-i18n="share.download">Download image</button><button type="submit" class="btn-primary" data-i18n="share.go">Copy image &amp; open X</button></div>
+      </form>
+    </div>
+  </div>
   <div id="ind-settings" class="popover" hidden></div>
   <div id="layout-menu" class="menu" hidden></div>
   <div id="more-menu" class="menu" role="menu" hidden></div>
