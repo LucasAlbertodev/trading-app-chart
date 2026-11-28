@@ -1,6 +1,6 @@
 {
   "name": "albertoscharts",
-  "version": "1.1.2",
+  "version": "1.2.0-beta.1",
   "description": "AlbertosCharts: gráficos estilo TradingView con CFD en tiempo real (Capital.com), backtesting con estadísticas y aceleración por GPU (Metal / Direct3D 11 / Vulkan). Basado en Wickline (MIT).",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
