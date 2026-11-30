@@ -43,7 +43,7 @@ test('times: Dukascopy, Dukascopy local with offset, MetaTrader, ISO, Unix', () 
 });
 
 test('columns: header detection and the usual orders without one', () => {
-  assert.deepEqual(detectColumns(['Gmt time', 'Open', 'High', 'Low', 'Close', 'Volume']), { time: 0, open: 1, high: 2, low: 3, close: 4, volume: 5 });
+  assert.deepEqual(detectColumns(['Gmt time', 'Open', 'High', 'Low', 'Close', 'Volume']), { time: 0, open: 1, high: 2, low: 3, close: 4, volume: 5, zone: null });
   const mt = detectColumns(['<DATE>', '<TIME>', '<OPEN>', '<HIGH>', '<LOW>', '<CLOSE>', '<TICKVOL>']);
   assert.deepEqual([mt.time, mt.time2, mt.open, mt.close], [0, 1, 2, 5]);
   assert.equal(detectColumns(['02.01.2024 00:05:00.000', '1.1', '1.2', '1.0', '1.1', '5']), null, 'data row, not a header');
@@ -53,7 +53,25 @@ test('columns: header detection and the usual orders without one', () => {
   assert.equal(parseRow(['02.01.2024 00:05:00.000', '1.1', '1.0', '1.2', '1.1', '1'], null), null, 'high below low');
 });
 
+test('JForex exports: "Time (EET)" with EU summer time is converted to UTC', async () => {
+  const { zoneFromHeader, makeZoneConverter } = await import('../lib/history.mjs');
+  assert.equal(zoneFromHeader('Time (EET)'), 'Europe/Athens');
+  assert.equal(zoneFromHeader('Gmt time'), null);
+  assert.equal(zoneFromHeader('Time (UTC)'), null);
+  assert.equal(zoneFromHeader('Date'), undefined);
+  const eet = makeZoneConverter('Europe/Athens');
+  assert.equal(eet(utc('2024-01-08T00:00:00')), utc('2024-01-07T22:00:00'), 'winter: EET = UTC+2');
+  assert.equal(eet(utc('2024-07-08T00:00:00')), utc('2024-07-07T21:00:00'), 'summer: EEST = UTC+3');
+  const file = path.join(dir, 'XAGUSD_1 Min_Bid_2024.07.08_2024.07.08.csv');
+  writeFileSync(file, ['Time (EET),Open,High,Low,Close,Volume ', '2024.07.08 00:00:00,30.1,30.2,30.0,30.15,5', '2024.07.08 00:01:00,30.15,30.2,30.1,30.12,4'].join('\n'));
+  const r = await importCsv(file);
+  assert.deepEqual([r.symbol, r.zone, r.first], ['XAGUSD', 'Europe/Athens', utc('2024-07-07T21:00:00')]);
+  await deleteDataset('XAGUSD', r.res);
+});
+
 test('instrument names from Dukascopy file names', () => {
+  assert.equal(symbolFromFilename('EURUSD_1 Min_Bid_2003.05.05_2026.11.30.csv'), 'EURUSD');
+  assert.equal(symbolFromFilename('USA500IDXUSD_1 Min_Bid_2011.09.19_2026.11.30.csv'), 'USA500IDXUSD');
   assert.equal(symbolFromFilename('EURUSD_Candlestick_1_M_BID_01.01.2024-31.01.2024.csv'), 'EURUSD');
   assert.equal(symbolFromFilename('/x/USA500.IDX-USD_Candlestick_1_M_BID_01.01.2024-31.01.2024.csv'), 'USA500IDXUSD');
   assert.equal(symbolFromFilename('USATECH.IDX-USD_Candlestick_1_M_BID.csv'), 'USATECHIDXUSD');
