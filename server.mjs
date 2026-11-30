@@ -25,6 +25,9 @@ import { OandaStreamer, oandaCandles, oandaInstruments, oandaQuotes, oandaStatus
 export { setOandaConfig } from './lib/oanda.mjs';
 import { CapitalStreamer, capitalCandles, capitalQuotes, capitalSearch, capitalStatus } from './lib/capital.mjs';
 export { setCapitalConfig } from './lib/capital.mjs';
+import { historyCandles, listDatasets, deleteDataset, setHistoryDir } from './lib/history.mjs';
+export { setHistoryDir } from './lib/history.mjs';
+if (process.env.HISTORY_DIR) setHistoryDir(process.env.HISTORY_DIR);
 import { parseTf, yahooPlan, aggregateSessions, sessionStart } from './public/js/timeframes.js';
 
 // The app's version (package.json), reported by /api/health for the desktop app's update notice.
@@ -969,13 +972,22 @@ async function handleOanda(url, req, res) {
       case '/api/oanda/stream': return handleBrokerStream(url, req, res, oandaStreamer, /^[A-Z0-9]{2,12}_[A-Z0-9]{2,12}$/);
       case '/api/capital/stream': return handleBrokerStream(url, req, res, capitalStreamer, /^[A-Za-z0-9._-]{1,40}$/);
       case '/api/capital/status': return sendPrivateJson(res, 200, await capitalStatus());
+      // Imported historical data (lib/history.mjs)
+      case '/api/history/list': return sendPrivateJson(res, 200, await listDatasets());
+      case '/api/history/candles': {
+        const n = (k) => (p.has(k) && Number.isFinite(Number(p.get(k))) ? Number(p.get(k)) : null);
+        return sendPrivateJson(res, 200, await historyCandles(String(p.get('symbol') || '').toUpperCase(), p.get('tf') || '1h', {
+          before: n('before'), after: n('after'), around: n('around'), count: n('count') || 1500,
+        }));
+      }
       case '/api/capital/search': return sendPrivateJson(res, 200, await capitalSearch(p.get('q') || ''));
       case '/api/capital/quotes':
         return sendPrivateJson(res, 200, await capitalQuotes((p.get('symbols') || '').split(',').map((s) => s.trim()).filter(Boolean)));
       case '/api/capital/candles': {
         const before = p.has('before') ? Number(p.get('before')) : null;
         const count = Math.max(1, Math.min(1000, Number(p.get('count')) || 0)) || null;
-        return sendPrivateJson(res, 200, await capitalCandles(p.get('instrument') || '', p.get('tf') || '1h', Number.isFinite(before) ? before : null, p.has('count') ? count : null));
+        const after = p.has('after') ? Number(p.get('after')) : null;
+        return sendPrivateJson(res, 200, await capitalCandles(p.get('instrument') || '', p.get('tf') || '1h', Number.isFinite(before) ? before : null, p.has('count') ? count : null, Number.isFinite(after) ? after : null));
       }
       case '/api/oanda/status': return sendPrivateJson(res, 200, await oandaStatus());
       case '/api/oanda/instruments': return sendPrivateJson(res, 200, await oandaInstruments());
@@ -1028,7 +1040,7 @@ async function handleApi(url, req, res) {
   const p = url.searchParams;
   if (url.pathname === '/api/health') return sendJson(res, 200, { app: 'wickline', version: VERSION, features: ['yahoo', 'stream', 'universe', 'screener', 'stock-screener', 'news', 'calendar', 'oanda', 'capital'] });
   if (url.pathname === '/api/yahoo/stream') return handleStream(url, req, res);
-  if (url.pathname.startsWith('/api/oanda/') || url.pathname.startsWith('/api/capital/')) return handleOanda(url, req, res);
+  if (url.pathname.startsWith('/api/oanda/') || url.pathname.startsWith('/api/capital/') || url.pathname.startsWith('/api/history/')) return handleOanda(url, req, res);
   try {
     const u = /^\/api\/universe\/(us-stocks|us-etfs)$/.exec(url.pathname);
     if (u) {

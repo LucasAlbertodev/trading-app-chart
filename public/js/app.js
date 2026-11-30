@@ -34,6 +34,7 @@ import { tdCheckKey } from './twelvedata.js';
 import { checkForUpdate } from './update.js';
 import { Screener } from './screener.js';
 import { BacktestPanel } from './backtest-panel.js';
+import { SessionDialog } from './session-dialog.js';
 import { NewsPanel } from './news.js';
 import { TradingPanel } from './trading.js';
 import { HeatmapPanel, groupName as sectorName } from './heatmap.js';
@@ -115,6 +116,7 @@ const STATUS_TEXT = {
   reconnecting: t('app.status.reconnecting'),
   error: t('app.status.error'),
   replay: t('app.status.replay'),
+  history: t('app.status.history'),
 };
 
 const b64encode = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
@@ -555,7 +557,8 @@ function syncHeader() {
   $('#rp-btn').classList.toggle('on', !!(v.replay || v.replayPick));
   $('#rp-btn').title = v.replay || v.replayPick ? t('app.hdr.rpExit') : t('app.hdr.rpTip');
   const src = SOURCES[v.source];
-  $('#source').textContent = src?.cfd
+  $('#source').textContent = src?.history ? t('app.src.local')
+    : src?.cfd
     ? t(v.source === 'CAPITAL' ? 'app.src.capital' : 'app.src.oanda')
     : src?.crypto
     ? t('app.src.crypto', { name: src.name })
@@ -1209,12 +1212,35 @@ const trading = new TradingPanel({
 });
 $('#bt-btn').addEventListener('click', () => backtest?.toggle());
 $('#tr-btn').addEventListener('click', () => trading.toggle());
-$('#rp-btn').addEventListener('click', () => {
+// Replay → "Create session" (FX Replay style): asset and data source, balance, strategy,
+// timeframe and a start/end date. "Quick replay" keeps the old pick-a-candle way.
+const sessionDialog = POPOUT ? null : new SessionDialog({ journal: () => backtest.journal, toast });
+const until = async (ok, ms = 30000) => {
+  for (let waited = 0; waited < ms; waited += 150) { if (ok()) return true; await new Promise((r) => setTimeout(r, 150)); }
+  return ok();
+};
+async function runSession(v, o) {
+  backtest.prepareSession({ name: o.name, balance: o.balance, strategyId: o.strategyId, replayEnd: o.toUtc });
+  if (v.replay || v.replayPick) v.stopReplay();
+  if (v.state.symbol !== o.symbol) v.setSymbol(o.symbol);
+  if (v.state.tf !== o.tf) v.setTimeframe(o.tf);
+  toast(t('app.rp.loading'));
+  const loaded = await until(() => v.state.symbol === o.symbol && v.state.tf === o.tf && !!v.feed && v.bars.length > 0 && v.q('.overlay.loading').hidden);
+  if (!loaded) { backtest.pendingSession = null; toast(t('app.rp.noData')); syncHeader(); return; }
+  const notice = await v.startSessionReplay(o.fromUtc, o.toUtc);
+  if (!v.replay) backtest.pendingSession = null;
+  if (notice) toast(notice);
+  syncHeader();
+}
+$('#rp-btn').addEventListener('click', async () => {
   const v = activeView;
   if (!v) return;
-  if (v.replay || v.replayPick) v.stopReplay();
-  else if (!v.startReplayPick()) toast(t('app.rp.wait'));
-  syncHeader();
+  if (v.replay || v.replayPick) { v.stopReplay(); syncHeader(); return; }
+  if (!sessionDialog) { if (!v.startReplayPick()) toast(t('app.rp.wait')); syncHeader(); return; }
+  await backtest.ready;
+  const o = await sessionDialog.open({ symbol: v.state.symbol, tf: v.state.tf });
+  if (o === 'quick') { if (!v.startReplayPick()) toast(t('app.rp.wait')); syncHeader(); return; }
+  if (o) await runSession(v, o);
 });
 
 // Screener: rows open on the active chart.

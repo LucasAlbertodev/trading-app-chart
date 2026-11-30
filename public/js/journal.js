@@ -48,7 +48,7 @@ export function migrate(raw) {
       id: String(s.id), type: s.type || 'backtest', userId: String(s.userId), strategyId: String(s.strategyId),
       name: str(s.name, 120), symbol: str(s.symbol, 100), tf: str(s.tf, 10),
       startBalance: num(s.startBalance) ?? 100000, endBalance: num(s.endBalance),
-      replayFrom: num(s.replayFrom), replayTo: num(s.replayTo),
+      replayFrom: num(s.replayFrom), replayTo: num(s.replayTo), replayEnd: num(s.replayEnd),
       createdAt: num(s.createdAt) ?? now(), updatedAt: num(s.updatedAt) ?? now(),
       status: s.status === 'running' ? 'running' : 'done', notes: str(s.notes, 4000),
     })),
@@ -190,7 +190,7 @@ export class Journal {
    * Un replay empieza: abre una sesión nueva (o continúa la elegida). Devuelve la sesión; su
    * balance actual es el inicial del replay.
    */
-  startSession({ symbol, tf, startBalance, replayFrom = null }) {
+  startSession({ symbol, tf, startBalance, replayFrom = null, name = null, replayEnd = null }) {
     let s = this.continueSession;
     if (s) {
       s.status = 'running';
@@ -200,8 +200,8 @@ export class Journal {
       const strat = this.activeStrategy;
       s = {
         id: uid('ses'), type: 'backtest', userId: this.data.activeUserId, strategyId: strat.id,
-        name: `${strat.name} · ${symbol.split(':').pop()} ${tf}`, symbol, tf,
-        startBalance, endBalance: startBalance, replayFrom, replayTo: replayFrom,
+        name: str(name, 120) || `${strat.name} · ${symbol.split(':').pop()} ${tf}`, symbol, tf,
+        startBalance, endBalance: startBalance, replayFrom, replayTo: replayFrom, replayEnd,
         createdAt: now(), updatedAt: now(), status: 'running', notes: '',
       };
       this.data.sessions.push(s);

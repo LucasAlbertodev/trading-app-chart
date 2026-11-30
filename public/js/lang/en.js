@@ -1606,4 +1606,12 @@ export default {
   "alert.repeat.every": "Every time (at most once a minute)",
   "alert.repeat.daily": "Once a day",
   "alert.firedN": "fired {n}×",
+  "app.rp.loading": "Loading the session’s data…",
+  "app.rp.noData": "Could not load data for this session. Check the asset, or import its history (Replay → Historical data).",
+  "app.status.history": "Historical data (no live prices)",
+  "app.src.local": "Imported historical data · offline",
+  "chart.replay.sessionEnd": "End date of the session reached.",
+  "chart.replay.dataStarts": "The data starts on {date}: the replay starts there.",
+  "search.local": "Imported",
+  "feed.localRange": "{from}–{to}",
 };

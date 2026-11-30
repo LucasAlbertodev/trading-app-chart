@@ -157,6 +157,14 @@ await test('historial anterior: solo barras antes de la primera, y fecha absurda
   await assert.rejects(cap.capitalCandles('US100', '1m', -5), /Fecha no válida/);
 });
 
+await test('replay hacia adelante: solo velas después de la última cargada (after)', async () => {
+  const after = utc('2026-11-20T10:00:00');
+  const c = await cap.capitalCandles('US100', '5m', null, null, after);
+  assert.ok(c.bars.length > 0);
+  assert.ok(c.bars.every((b) => b.time > after));
+  await assert.rejects(cap.capitalCandles('US100', '5m', null, null, 1e15), /Fecha no válida/);
+});
+
 await test('instrumento o temporalidad no válidos', async () => {
   await assert.rejects(cap.capitalCandles('../session', '5m'), /no válido/);
   await assert.rejects(cap.capitalCandles('US100', 'xx'), /no válida/);

@@ -269,6 +269,24 @@ Days and hours follow the time zone chosen on the clock.
 | **Alert repeat** | In the alert dialog: only once, every time (at most once a minute), or once a day |
 | **Post on X** | Right-click → **Post on X…**: the chart image is copied and X opens with a prepared text. You paste the image and post it yourself |
 
+### 6.4 Backtesting sessions and historical data (Dukascopy)
+
+**Create a session.** Press **Replay**. The **Create a session** dialog asks for:
+- a name, the balance ($10K, $50K, $100K, $250K or custom) and the strategy (or a new one);
+- the asset: imported Dukascopy data, or Capital.com;
+- the timeframe, and a **start date** and **end date** (calendar).
+
+**Create session** switches the chart, starts the replay at the start date and stops it at the end date. More candles load as it plays, so a session can run for months. **Quick replay** keeps the old way: click a candle on the chart.
+
+**Why import data?** Capital.com keeps only limited history on small timeframes. For years of 1- to 15-minute data, import Dukascopy's free history:
+1. On dukascopy.com open **Historical Data Feed** (a free Dukascopy account may be required).
+2. Pick the instrument: `EUR/USD`, `USA500.IDX/USD` (S&P 500), `USATECH.IDX/USD` (Nasdaq 100), `XAU/USD` (gold). Then choose **1 minute** candles, **BID**, and the date range. Download the CSV, splitting by year for long ranges. Gold and EUR/USD go back to 2003; the US index CFDs start later.
+3. In AlbertosCharts: **Replay → Historical data → Import CSV files…** and pick the files. The instrument is detected from the file name, or you can type it.
+
+The data is stored on this computer (`history/` in the app's data folder) and works offline at any timeframe. Weekend flat rows are skipped. Importing the same file twice doesn't duplicate anything. MetaTrader, ISO-date and Unix-time CSVs work too.
+
+> Dukascopy blocks automated downloads (they now offer bulk data only through a paid AWS bucket), so the app imports the files you download instead of fetching them.
+
 ---
 
 ## 7. GPU acceleration

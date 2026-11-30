@@ -269,6 +269,24 @@ Los días y las horas siguen la zona horaria elegida en el reloj.
 | **Repetición de alertas** | En el diálogo de alerta: solo una vez, cada vez (como mucho una por minuto) o una vez al día |
 | **Publicar en X** | Clic derecho → **Publicar en X…**: se copia la imagen del gráfico y X se abre con un texto preparado. Tú pegas la imagen y lo publicas |
 
+### 6.4 Sesiones de backtesting y datos históricos (Dukascopy)
+
+**Crear una sesión.** Pulsa **Replay**. El diálogo **Crear sesión** pide:
+- el nombre, el balance ($10K, $50K, $100K, $250K o personalizado) y la estrategia (o una nueva);
+- el activo: datos importados de Dukascopy, o Capital.com;
+- la temporalidad, y la **fecha de inicio** y la **fecha de fin** (calendario).
+
+**Crear sesión** cambia el gráfico, empieza el replay en la fecha de inicio y lo detiene en la de fin. Se cargan más velas a medida que avanza, así que una sesión puede durar meses. **Replay rápido** mantiene la forma anterior: hacer clic en una vela del gráfico.
+
+**¿Por qué importar datos?** Capital.com guarda poco historial en temporalidades pequeñas. Para tener años de datos de 1 a 15 minutos, importa el historial gratuito de Dukascopy:
+1. En dukascopy.com abre **Historical Data Feed** (puede pedir una cuenta gratuita de Dukascopy).
+2. Elige el instrumento: `EUR/USD`, `USA500.IDX/USD` (S&P 500), `USATECH.IDX/USD` (Nasdaq 100), `XAU/USD` (oro). Después elige velas de **1 minuto**, precio **BID** y el rango de fechas. Descarga el CSV, dividiendo por años si el rango es largo. El oro y el EUR/USD llegan hasta 2003; los CFD de índices de EE. UU. empiezan más tarde.
+3. En AlbertosCharts: **Replay → Datos históricos → Importar archivos CSV…** y elige los archivos. El instrumento se detecta por el nombre del archivo, o puedes escribirlo.
+
+Los datos se guardan en este ordenador (`history/` en la carpeta de datos de la app) y funcionan sin conexión en cualquier temporalidad. Las filas planas del fin de semana se omiten. Importar dos veces el mismo archivo no duplica nada. También sirven CSV de MetaTrader, con fechas ISO o con tiempo Unix.
+
+> Dukascopy bloquea las descargas automáticas (ahora ofrece los datos masivos solo mediante un bucket de AWS de pago), así que la app importa los archivos que tú descargas en vez de bajarlos ella.
+
 ---
 
 ## 7. Aceleración por GPU

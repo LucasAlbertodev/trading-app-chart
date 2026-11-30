@@ -1351,6 +1351,12 @@ export class ChartView {
         // Replaying: fetch older candles until the replay's date is covered (a lower timeframe
         // starts with less history), then continue at that moment.
         const tz = this.meta.tzOffset || 0;
+        if (f.loadAround && bars[0].time - tz + tf.sec > this.replay.clock) {
+          // Straight to the replay's date instead of paging back from today.
+          const around = await f.loadAround(this.replay.clock).catch(() => []);
+          if (gen !== this.loadGen) { f.close(); return; }
+          if (around.length) bars = around;
+        }
         for (let k = 0; k < 25 && f.canLoadMore && bars[0].time - tz + tf.sec > this.replay.clock; k++) {
           const older = await f.loadOlder(bars[0].time).catch(() => []);
           if (gen !== this.loadGen) { f.close(); return; }
@@ -1692,7 +1698,14 @@ export class ChartView {
   replayStep() {
     const r = this.replay;
     if (!r || this.replayPick || !this.feed) return false;
+    if (r.end != null && r.clock >= r.end) {
+      this.pauseReplay();
+      this.hooks.onReplay?.(this, 'notice', t('chart.replay.sessionEnd'));
+      return false;
+    }
+    this.loadReplayAhead();
     if (r.idx >= r.all.length - 1) {
+      if (r.loadingNewer) return true; // the next candles are on their way: keep playing
       this.pauseReplay();
       this.hooks.onReplay?.(this, 'end');
       return false;
@@ -1767,6 +1780,58 @@ export class ChartView {
     this.hooks.onReplay?.(this, 'stop', notice);
   }
 
+  /**
+   * Replay near the end of the loaded candles: fetch the next ones (feeds that can: imported
+   * data, Capital.com), so a replay can run for months or years from its start date.
+   */
+  loadReplayAhead() {
+    const r = this.replay;
+    if (!r || r.loadingNewer || r.noMoreNewer || !this.feed?.loadNewer || r.idx < r.all.length - 80) return;
+    const feed = this.feed;
+    r.loadingNewer = true;
+    feed.loadNewer(r.all.at(-1).time).then((more) => {
+      if (this.replay !== r || this.feed !== feed) return;
+      const last = r.all.at(-1).time;
+      const add = more.filter((b) => b.time > last);
+      if (add.length) r.all.push(...add); else r.noMoreNewer = true;
+    }).catch(() => { r.noMoreNewer = true; }).finally(() => { r.loadingNewer = false; });
+  }
+
+  /**
+   * A backtesting session (the "Create session" dialog): replay this chart from fromUtc, and
+   * stop at toUtc. Loads the bars around the start date first (years back, if the feed has them).
+   * Returns a notice for the person when the data doesn't reach the start date, else null.
+   */
+  async startSessionReplay(fromUtc, toUtc = null) {
+    if (this.replay) { this.bars = this.replay.all.slice(); this.endReplay(); }
+    this.replayPick = false;
+    this.q('.rp-banner').hidden = true;
+    this.q('.rp-pick').hidden = true;
+    const gen = this.loadGen;
+    const f = this.feed;
+    if (!f) return t('chart.err.noData');
+    let notice = null;
+    if (f.loadAround) {
+      const bars = await f.loadAround(fromUtc).catch(() => []);
+      if (gen !== this.loadGen) return null;
+      if (bars.length) { this.bars = bars; this.renderAll(false); }
+    } else {
+      for (let k = 0; k < 25 && f.canLoadMore && this.utcAt(this.bars[0].time) > fromUtc; k++) {
+        if (!(await this.loadOlder())) break;
+        if (gen !== this.loadGen) return null;
+      }
+    }
+    if (!this.bars.length) return t('chart.err.noData');
+    let i = this.indexAtOrBefore(fromUtc + (this.meta.tzOffset || 0));
+    if (i < 0) {
+      i = 0;
+      notice = t('chart.replay.dataStarts', { date: new Date(this.utcAt(this.bars[0].time) * 1000).toISOString().slice(0, 10) });
+    }
+    this.startReplay(i);
+    if (this.replay) this.replay.end = toUtc;
+    return notice;
+  }
+
   /** New data while replaying (another symbol or timeframe): continue at the same moment. */
   resumeReplayOn(bars) {
     const clock = this.replay.clock;
@@ -1780,6 +1845,7 @@ export class ChartView {
     this.pauseReplay();
     this.replay.all = bars;
     this.replay.idx = i;
+    this.replay.noMoreNewer = false;
     this.bars = bars.slice(0, i + 1);
     this.q('.replay-bar').hidden = false;
     queueMicrotask(() => { if (this.replay) { this.replay.clock = this.replayClock(); this.syncReplayBar(); this.setStatus('replay'); this.hooks.onReplay?.(this, 'resume'); } });
