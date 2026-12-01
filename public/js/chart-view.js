@@ -2,6 +2,7 @@
 // compare symbols, drawings, alerts lines and legend. The app shell creates one per layout cell.
 // Bar replay also lives here: the chart shows history up to a chosen candle and steps forward.
 
+import { SPEEDS, JUMPS, jumpTarget } from './replay-tools.js';
 import * as LWC from '../vendor/lightweight-charts.mjs';
 import { createFeed, tfById, parseSymbol, displayTicker, isCryptoSymbol, sourceName } from './datafeed.js';
 import { tfIdOf } from './timeframes.js';
@@ -146,7 +147,7 @@ const ICON_PLAY = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></svg>';
 const ICON_STEP = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 5.5v13l9-6.5z" fill="currentColor"/><path d="M16.5 5.5h2.5v13h-2.5z" fill="currentColor"/></svg>';
 const ICON_CUT = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v18" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.5 2.5"/><path d="M5 9l-2 3 2 3M19 9l2 3-2 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-export const REPLAY_SPEEDS = [[0.5, '0.5×'], [1, '1×'], [2, '2×'], [3, '3×'], [5, '5×'], [10, '10×']];
+export const REPLAY_SPEEDS = SPEEDS.map((v) => [v, `${v}×`]);
 const ICON_LOCK = '<svg viewBox="0 0 24 24" width="16" height="16"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
 /** A text box that grows with its lines (up to 6). */
 const autoGrow = (el) => { el.rows = Math.min(6, Math.max(1, String(el.value).split('\n').length)); };
@@ -289,8 +290,11 @@ export class ChartView {
         <button data-rp="play" title="${t('chart.replay.playTitle')}" aria-label="${t('chart.replay.playAria')}">${ICON_PLAY}</button>
         <button data-rp="step" title="${t('chart.replay.stepTitle')}" aria-label="${t('chart.replay.stepAria')}">${ICON_STEP}</button>
         <select data-rp="speed" title="${t('chart.replay.speedTitle')}" aria-label="${t('chart.replay.speedAria')}">${REPLAY_SPEEDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+        <select data-rp="jump" title="${t('bt.skipTip')}" aria-label="${t('bt.skipTip')}"><option value="">${t('bt.skipTo')}</option>${JUMPS.map((u) => `<option value="${u}">${t(`bt.jump.${u}`)}</option>`).join('')}</select>
         <span class="rp-time"></span>
+        <span class="rp-bal" hidden title="${t('bt.balanceTip')}"><b></b><i></i></span>
         <button data-rp="exit" class="rp-exit" title="${t('chart.replay.exitTitle')}">${t('chart.replay.exit')}</button>
+        <div class="rp-prog" hidden title="${t('bt.progressTip')}"><i></i></div>
       </div>
       <div class="cell-tools">
         <button data-cell="max" title="${t('chart.maxTitle')}" aria-label="${t('chart.maxAria')}">${ICON_MAX}</button>
@@ -496,6 +500,7 @@ export class ChartView {
     rpBar.addEventListener('click', onReplayClick);
     banner.addEventListener('click', onReplayClick);
     rpBar.querySelector('[data-rp="speed"]').addEventListener('change', (e) => this.setReplaySpeed(Number(e.target.value)));
+    rpBar.querySelector('[data-rp="jump"]').addEventListener('change', (e) => { const u = e.target.value; e.target.value = ''; if (u) this.replayJump(u); });
     for (const el of [rpBar, banner, this.q('.qt')]) el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
     this.q('.qt').addEventListener('click', (e) => {
       const side = e.target.closest('[data-qt]')?.dataset.qt;
@@ -1687,6 +1692,7 @@ export class ChartView {
     this.renderAll(false);
     this.chart.timeScale().setVisibleLogicalRange({ from: i - width * 0.8, to: i + width * 0.2 });
     this.replay.clock = this.replayClock();
+    this.replay.startClock = this.replay.clock;
     this.q('.replay-bar').hidden = false;
     this.q('[data-rp="speed"]').value = String(speed);
     this.syncReplayBar();
@@ -1718,6 +1724,41 @@ export class ChartView {
     this.syncReplayBar();
     this.hooks.onReplay?.(this, 'bar', bar);
     return true;
+  }
+
+  /**
+   * Plays on up to the next hour, day or week boundary (UTC), pausing first. While the feed is
+   * loading the next stretch of candles it waits for them; the panel refreshes once at the end.
+   */
+  async replayJump(unit) {
+    const r = this.replay;
+    if (!r || r.jumping || this.replayPick || !this.feed || !JUMPS.includes(unit)) return;
+    this.pauseReplay();
+    const target = jumpTarget(r.clock, unit);
+    r.batch = true;
+    r.jumping = true;
+    const deadline = Date.now() + 20000;
+    try {
+      while (this.replay === r && r.clock < target && Date.now() < deadline) {
+        const before = r.idx;
+        if (!this.replayStep()) break;
+        if (r.idx !== before) continue;
+        if (!r.loadingNewer) break;
+        await new Promise((res) => setTimeout(res, 30)); // the next candles are on their way
+      }
+    } finally { r.batch = false; r.jumping = false; }
+    if (this.replay === r) this.hooks.onReplay?.(this, 'resume');
+  }
+
+  /** Account chip in the replay bar: equity and open P&L of the practice account. */
+  setReplayChip(equity, pnl, tone) {
+    const el = this.q('.rp-bal');
+    el.hidden = !equity;
+    if (!equity) return;
+    el.querySelector('b').textContent = equity;
+    const i = el.querySelector('i');
+    i.textContent = pnl || '';
+    i.className = tone || '';
   }
 
   toggleReplayPlay() { if (this.replay?.playing) this.pauseReplay(); else this.playReplay(); }
@@ -1762,6 +1803,11 @@ export class ChartView {
       ? `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}${this.tf.daily ? '' : ` ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`}`
       : '';
     bar.querySelector('[data-rp="step"]').disabled = r.idx >= r.all.length - 1;
+    // How far the session has run, when it has an end date.
+    const prog = bar.querySelector('.rp-prog');
+    const span = r.end != null && r.startClock != null ? r.end - r.startClock : 0;
+    prog.hidden = !(span > 0);
+    if (span > 0) prog.firstElementChild.style.width = `${Math.max(0, Math.min(100, ((r.clock - r.startClock) / span) * 100))}%`;
   }
 
   /** Leaves the replay and reloads the live chart. */
@@ -1828,7 +1874,7 @@ export class ChartView {
       notice = t('chart.replay.dataStarts', { date: new Date(this.utcAt(this.bars[0].time) * 1000).toISOString().slice(0, 10) });
     }
     this.startReplay(i);
-    if (this.replay) this.replay.end = toUtc;
+    if (this.replay) { this.replay.end = toUtc; this.syncReplayBar(); }
     return notice;
   }
 

@@ -8,6 +8,7 @@ import { PaperAccount, PAPER_DEFAULTS, ORDER_TYPES } from './paper.js';
 import { QuoteStream, displayTicker } from './datafeed.js';
 import { $, esc, store, fixed } from './util.js';
 import { t, locale } from './i18n.js';
+import { RISK_PRESETS, sizeForRisk, riskReward, excursion, fmtR, balanceFor, capByBuyingPower } from './replay-tools.js';
 
 const COLORS = { long: '#4FA3F7', short: '#EC5246', sl: '#EC5246', tp: '#2EBD85', order: '#B07CFF' };
 const REFRESH_MS = 250;
@@ -72,7 +73,7 @@ export class TradingPanel {
     this.ticketEl = $('#tr-ticket');
     this.live = new PaperAccount({}, store.get('paper', null));
     const saved = store.get('paperTicket', {});
-    this.ticket = { side: 'buy', type: 'market', qty: 1, price: '', sl: '', tp: '', useSl: false, useTp: false, ...saved };
+    this.ticket = { side: 'buy', type: 'market', qty: 1, price: '', sl: '', tp: '', useSl: false, useTp: false, riskPct: null, riskBasis: 'initial', ...saved };
     this.qtys = store.get('paperQty', {}); // symbol -> the last quantity traded (1 BTC and 1 share are very different)
     this.tab = 'positions';
     this.resetArmed = 0;
@@ -233,6 +234,7 @@ export class TradingPanel {
     } else if (event === 'notice') {
       this.toast(payload);
     }
+    if (event === 'bar' && view.replay?.batch) return; // a skip: the panel refreshes once at its end
     this.refresh(true);
   }
 
@@ -341,8 +343,8 @@ export class TradingPanel {
   }
 
   saveTicket() {
-    const { side, type, qty, useSl, useTp } = this.ticket;
-    store.set('paperTicket', { side, type, qty, useSl, useTp });
+    const { side, type, qty, useSl, useTp, riskPct, riskBasis } = this.ticket;
+    store.set('paperTicket', { side, type, qty, useSl, useTp, riskPct, riskBasis });
   }
 
   /** Live prices for every symbol with a paper position or order. */
@@ -373,6 +375,7 @@ export class TradingPanel {
       v.setPaperLines(lines);
       v.setPaperFills(acct.fills.filter((f) => f.symbol === sym).slice(-300));
       v.setQuickTrade((this.isOpen && v === active) || !!v.replay, this.qtyFor(v));
+      if (v.replay) v.setReplayChip(money(acct.equity), money(acct.openPnl, true), cls(acct.openPnl)); else v.setReplayChip(null);
     }
     if (this.isOpen) { this.syncTicket(); this.render(); this.updateTicket(); }
   }
@@ -447,20 +450,27 @@ export class TradingPanel {
   }
 
   historyHtml(acct) {
-    const rows = [...acct.trades].reverse().slice(0, 300).map((x) => `<tr>
+    const rows = [...acct.trades].reverse().slice(0, 300).map((x) => {
+      const ex = excursion(x);
+      return `<tr>
+      <td>${fmtTime(x.entryTime)}</td>
       <td>${fmtTime(x.exitTime)}</td>
       <td><button class="tr-sym" data-tr="open" data-sym="${esc(x.symbol)}">${esc(displayTicker(x.symbol))}</button></td>
       <td class="${x.side === 'long' ? 'up' : 'down'}">${esc(x.side === 'long' ? t('common.long') : t('common.short'))}</td>
       <td class="num">${fmtQty(x.qty)}</td>
       <td class="num">${fmtPrice(x.entry)}</td>
       <td class="num">${fmtPrice(x.exit)}</td>
+      <td class="num">${x.sl == null ? '—' : fmtPrice(x.sl)}</td>
+      <td class="num">${ex.price == null ? '—' : fmtPrice(ex.price)}</td>
+      <td class="num">${fmtR(ex.r)}</td>
       <td class="num ${cls(x.pnl)}">${money(x.pnl, true)}</td>
       <td class="num ${cls(x.pnl)}">${pct(x.pnlPct)}</td>
       <td>${esc(REASON[x.reason] || x.reason)}</td>
-    </tr>`).join('');
+    </tr>`;
+    }).join('');
     if (!rows) return `<div class="st-empty"><b>${esc(t('trade.empty.history'))}</b><span>${esc(t('trade.empty.historyHelp'))}</span></div>`;
-    return `<table class="tr-table"><thead><tr><th>${esc(t('trade.col.closed'))}</th><th>${esc(t('common.symbol'))}</th><th>${esc(t('trade.col.side'))}</th><th class="num">${esc(t('trade.col.qty'))}</th><th class="num">${esc(t('trade.col.entry'))}</th>
-      <th class="num">${esc(t('trade.col.exit'))}</th><th class="num">${esc(t('trade.col.pnl'))}</th><th class="num">%</th><th>${esc(t('trade.col.exitReason'))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+    return `<table class="tr-table"><thead><tr><th>${esc(t('bt.col.opened'))}</th><th>${esc(t('trade.col.closed'))}</th><th>${esc(t('common.symbol'))}</th><th>${esc(t('trade.col.side'))}</th><th class="num">${esc(t('trade.col.qty'))}</th><th class="num">${esc(t('trade.col.entry'))}</th>
+      <th class="num">${esc(t('trade.col.exit'))}</th><th class="num">${esc(t('bt.col.initialSl'))}</th><th class="num" title="${esc(t('bt.col.maxTip'))}">${esc(t('bt.col.maxTp'))}</th><th class="num" title="${esc(t('bt.col.maxTip'))}">${esc(t('bt.col.maxR'))}</th><th class="num">${esc(t('trade.col.pnl'))}</th><th class="num">%</th><th>${esc(t('trade.col.exitReason'))}</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 
   accountHtml(acct, replay) {
@@ -558,10 +568,16 @@ export class TradingPanel {
       <div class="tr-sym-line"><b class="tr-tk"></b><span class="tr-px muted"></span></div>
       <label><span>${esc(t('trade.col.type'))}</span><select name="type" class="select">${Object.entries(ORDER_TYPES).map(([k, l]) => `<option value="${k}"${tk.type === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <label class="tr-price-row"><span>${esc(t('common.price'))}</span><input name="price" type="number" step="any" min="0" placeholder="${esc(t('common.price'))}"></label>
+      <div class="tr-risk">
+        <div class="tr-presets" role="group" aria-label="${esc(t('bt.risk'))}"><span class="muted">${esc(t('bt.risk'))}</span>${RISK_PRESETS.map((p) => `<button type="button" data-risk="${p}" class="${Number(tk.riskPct) === p ? 'on' : ''}" aria-pressed="${Number(tk.riskPct) === p}" title="${esc(t('bt.riskTip', { p }))}">${p}%</button>`).join('')}</div>
+        <div class="tr-basis"><label><input type="radio" name="riskBasis" value="initial"${tk.riskBasis !== 'current' ? ' checked' : ''}><span>${esc(t('bt.basisInitial'))}</span></label><label><input type="radio" name="riskBasis" value="current"${tk.riskBasis === 'current' ? ' checked' : ''}><span>${esc(t('bt.basisCurrent'))}</span></label></div>
+      </div>
       <label><span>${esc(t('trade.qty'))}</span><input name="qty" type="number" step="any" min="0" value="${tk.qty}"></label>
       <div class="tr-sizes"><span class="muted tr-value"></span>${[10, 25, 50, 100].map((p) => `<button type="button" data-size="${p}" title="${esc(t('trade.ticket.ofEquity', { p }))}">${p}%</button>`).join('')}</div>
       <label class="tr-br"><input type="checkbox" name="useSl"${tk.useSl ? ' checked' : ''}><span>${esc(t('trade.sl'))}</span><input name="sl" type="number" step="any" min="0"><small class="tr-risk-sl"></small></label>
       <label class="tr-br"><input type="checkbox" name="useTp"${tk.useTp ? ' checked' : ''}><span>${esc(t('trade.tp'))}</span><input name="tp" type="number" step="any" min="0"><small class="tr-risk-tp"></small></label>
+      <div class="tr-cap muted" role="status"></div>
+      <div class="tr-est"><span>${esc(t('bt.estLoss'))} <b class="tr-est-loss"></b></span><span>${esc(t('bt.estProfit'))} <b class="tr-est-profit"></b></span><span>${esc(t('bt.rr'))} <b class="tr-est-rr"></b></span></div>
       <div class="tr-place-bar"><button type="submit" class="tr-place"></button></div>`;
     this.ticketKey = null;
     this.syncTicket();
@@ -598,6 +614,14 @@ export class TradingPanel {
       this.updateTicket();
       return;
     }
+    const risk = Number(e.target.closest('[data-risk]')?.dataset.risk);
+    if (risk) {
+      this.ticket.riskPct = Number(this.ticket.riskPct) === risk ? null : risk; // click again to go back to a fixed quantity
+      if (this.ticket.riskPct) { this.ticket.useSl = true; this.ticketEl.elements.useSl.checked = true; }
+      this.saveTicket();
+      this.updateTicket();
+      return;
+    }
     const size = Number(e.target.closest('[data-size]')?.dataset.size);
     if (size) {
       const view = this.view;
@@ -615,7 +639,8 @@ export class TradingPanel {
     const { name, type, checked, value } = e.target;
     if (!name) return;
     this.ticket[name] = type === 'checkbox' ? checked : name === 'type' ? value : value;
-    if (name === 'qty' && Number(value) > 0) this.setQty(Number(value));
+    if (name === 'qty' && Number(value) > 0) { this.ticket.riskPct = null; this.setQty(Number(value)); } // typing a quantity ends risk sizing
+    if (name === 'riskBasis') this.saveTicket();
     if (name === 'type') this.ticketPrefill(false);
     if (name === 'type' || name === 'useSl' || name === 'useTp' || name === 'qty') this.saveTicket();
     this.updateTicket();
@@ -635,8 +660,25 @@ export class TradingPanel {
     this.ticketEl.querySelector('.tr-price-row').hidden = tk.type === 'market';
     f.sl.disabled = !tk.useSl;
     f.tp.disabled = !tk.useTp;
-    const qty = Number(tk.qty);
     const entry = tk.type === 'market' ? px : Number(tk.price);
+    // Risk sizing: units so that the stop loses riskPct % of the chosen balance (follows the price and the stop).
+    let capped = false;
+    if (Number(tk.riskPct) > 0 && tk.useSl) {
+      const q = sizeForRisk({ balance: balanceFor(tk.riskBasis, { initial: acct.settings.balance, equity: acct.equity }), riskPct: Number(tk.riskPct), entry, stop: Number(tk.sl) });
+      const sym = view.state.symbol;
+      const held = acct.positions[sym]?.qty || 0;
+      const fit = q && Number.isFinite(entry) ? capByBuyingPower({ qty: q, price: entry, equity: acct.equity, leverage: acct.settings.leverage,
+        exposureOther: acct.exposure(sym), holding: (held > 0) === (tk.side === 'buy') ? held : 0 }) : { qty: q, capped: false };
+      capped = fit.capped;
+      if (fit.qty && fit.qty !== Number(tk.qty)) { tk.qty = fit.qty; this.qtys[sym] = fit.qty; if (document.activeElement !== f.qty) f.qty.value = fit.qty; }
+    }
+    this.ticketEl.querySelector('.tr-cap').textContent = capped ? t('bt.capped', { leverage: acct.settings.leverage }) : '';
+    this.ticketEl.querySelectorAll('[data-risk]').forEach((b) => {
+      const on = Number(tk.riskPct) === Number(b.dataset.risk);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    const qty = Number(tk.qty);
     const value = qty * entry;
     this.ticketEl.querySelector('.tr-value').textContent = !(Number.isFinite(value) && value > 0) ? ''
       : acct.equity > 0 ? t('trade.ticket.valueOfEquity', { value: money(value), pct: ((value / acct.equity) * 100).toFixed(0) }) : `≈ ${money(value)}`;
@@ -648,6 +690,12 @@ export class TradingPanel {
     this.ticketEl.querySelector('.tr-risk-sl').className = `tr-risk-sl ${cls(sl)}`;
     this.ticketEl.querySelector('.tr-risk-tp').textContent = tp == null ? '' : `${money(tp, true)}${sl && sl < 0 ? ` · ${fixed(tp / -sl, 1)}R` : ''}`;
     this.ticketEl.querySelector('.tr-risk-tp').className = `tr-risk-tp ${cls(tp)}`;
+    const est = riskReward({ side: tk.side, entry, sl: tk.useSl ? tk.sl : null, tp: tk.useTp ? tk.tp : null, qty });
+    this.ticketEl.querySelector('.tr-est-loss').textContent = money(est.loss, true);
+    this.ticketEl.querySelector('.tr-est-loss').className = `tr-est-loss ${cls(est.loss)}`;
+    this.ticketEl.querySelector('.tr-est-profit').textContent = money(est.profit, true);
+    this.ticketEl.querySelector('.tr-est-profit').className = `tr-est-profit ${cls(est.profit)}`;
+    this.ticketEl.querySelector('.tr-est-rr').textContent = est.rr == null ? '—' : `1:${fixed(est.rr, 2)}`;
     const btn = this.ticketEl.querySelector('.tr-place');
     btn.className = `tr-place ${tk.side}`;
     btn.textContent = t(sideType('trade.ticket.', tk.side, tk.type), { qty: fmtQty(qty) || '', symbol: sym, price: fmtPrice(Number(tk.price)) });

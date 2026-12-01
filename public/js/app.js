@@ -1564,6 +1564,8 @@ document.addEventListener('keydown', (e) => {
   if (activeView.replay && !activeView.replayPick && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === 'ArrowRight') { activeView.pauseReplay(); activeView.replayStep(); e.preventDefault(); return; }
     if (e.key === 'ArrowDown') { activeView.toggleReplayPlay(); e.preventDefault(); return; }
+    if (e.key === 'ArrowUp') { activeView.replayJump('hour'); e.preventDefault(); return; }
+    if (e.key === 'PageUp') { activeView.replayJump('day'); e.preventDefault(); return; }
   }
   if (e.altKey && e.key === 'Enter') {
     if (views.length > 1) setMaximized(maximized === activeView ? null : activeView);

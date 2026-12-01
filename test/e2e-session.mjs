@@ -130,6 +130,46 @@ app.whenReady().then(async () => {
     check('1m replay loads more candles as it plays, and reaches its end date', far.all > first && far.clock >= utc('2019-01-11T21:00:00'), `${first} → ${JSON.stringify(far)}`);
     await run(`${V}.stopReplay()`);
 
+    // 5b. Skip to, risk sizing, the account chip and the richer closed-positions table.
+    for (let i = 0; i < 40; i++) { await wait(250); if (await run(`!${V}.replay && !!${V}.feed && ${V}.q('.overlay.loading').hidden`)) break; } // stopReplay reloads the live chart
+    await run(`${V}.startSessionReplay(${utc('2019-01-08T10:25:00')}, ${utc('2019-01-12T00:00:00')})`);
+    const hour = await run(`(async () => { const v = ${V}; await v.replayJump('hour'); return v.replay.clock; })()`);
+    check('"Skip to → Next hour" plays on to the hour (11:00)', hour === utc('2019-01-08T11:00:00'), String(hour));
+    const day = await run(`(async () => { const v = ${V}; await v.replayJump('day'); return { clock: v.replay.clock, playing: v.replay.playing, batch: v.replay.batch }; })()`);
+    check('"Next day" reaches midnight, paused, batch flag cleared', day.clock === utc('2019-01-09T00:00:00') && !day.playing && !day.batch, JSON.stringify(day));
+    await run(`document.querySelector('#tr-btn').click()`);
+    await wait(700);
+    const risk = await run(`(async () => {
+      const v = ${V}, f = document.querySelector('#tr-ticket');
+      document.querySelector('#tr-ticket [data-side="buy"]').click();
+      document.querySelector('#tr-ticket [data-risk="1"]').click();
+      await new Promise((r) => setTimeout(r, 400));
+      const px = v.lastBar.close, sl = Number(f.elements.sl.value), bal = v.replayAccount.settings.balance;
+      return { px, sl, bal, qty: Number(f.elements.qty.value), useSl: f.elements.useSl.checked, on: document.querySelector('#tr-ticket [data-risk="1"]').classList.contains('on'),
+        loss: document.querySelector('#tr-ticket .tr-est-loss').textContent, presets: [...document.querySelectorAll('#tr-ticket [data-risk]')].map((b) => b.dataset.risk).join() };
+    })()`);
+    const want = (risk.bal * 0.01) / Math.abs(risk.px - risk.sl);
+    const lossNum = Number(String(risk.loss).replace('−', '-').replace(/,/g, ''));
+    check('risk presets 0.5 / 1 / 1.5 / 3 / 5 % are in the ticket', risk.presets === '0.5,1,1.5,3,5', risk.presets);
+    check('1% risk turns the stop loss on and sizes the trade to lose 1% of the balance there',
+      risk.useSl && risk.on && Math.abs(risk.qty - want) <= Math.max(1, want * 0.01) && Math.abs(lossNum + risk.bal * 0.01) <= risk.bal * 0.0005, JSON.stringify({ ...risk, want }));
+    await run(`document.querySelector('#tr-ticket').requestSubmit()`);
+    await wait(300);
+    for (let i = 0; i < 3; i++) await run(`${V}.replayStep()`);
+    if (process.env.E2E_SHOT) { await wait(400); writeFileSync(process.env.E2E_SHOT, (await win.webContents.capturePage()).toPNG()); } // optional screenshot for a look
+    const chip = await run(`(() => { const e = ${V}.q('.rp-bal'); return { hidden: e.hidden, text: e.innerText }; })()`);
+    check('the replay bar shows the practice account (equity and open P&L)', !chip.hidden && /\d/.test(chip.text), JSON.stringify(chip));
+    await run(`(() => { const v = ${V}; v.replayAccount.closePosition(v.state.symbol, { price: v.lastBar.close, time: v.utcAt(v.lastBar.time) }); })()`);
+    await run(`document.querySelector('#tr-btn').click()`); // closed and reopened: forces a redraw
+    await run(`document.querySelector('#tr-btn').click()`);
+    await wait(500);
+    await run(`document.querySelector('[data-tr-tab="history"]').click()`);
+    await wait(300);
+    const table = await run(`(() => { const t = document.querySelector('#tr-content table'); return t && { head: [...t.querySelectorAll('th')].map((h) => h.textContent.trim()), row: [...t.querySelectorAll('tbody tr')[0].children].map((c) => c.textContent.trim()) }; })()`);
+    check('closed positions show opened/closed time, initial SL, max TP and max R', table && ['Opened', 'Closed', 'Initial SL', 'Max TP', 'Max R'].every((h) => table.head.includes(h))
+      && /R$/.test(table.row[table.head.indexOf('Max R')]) && table.row[table.head.indexOf('Initial SL')] !== '—', JSON.stringify({ table, acct: await run(`(({ positions, orders, trades, settings }) => ({ positions, orders: orders.length, trades: trades.length, lev: settings.leverage }))(${V}.replayAccount)`).catch(() => 'no replay account') }));
+    await run(`${V}.stopReplay()`);
+
     // 6. Quick replay is still there; Historical data lists the import.
     await run(`document.querySelector('#rp-btn').click()`);
     await wait(500);
