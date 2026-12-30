@@ -1254,6 +1254,7 @@ body.popout .hide-popout { display: none; }
 .db-rr { display: flex; align-items: center; gap: 3px; }
 .db-rr button { height: 26px; padding: 0 6px; border-radius: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .db-rr button:hover { color: var(--text-strong); background: var(--panel-2); }
+.db-rr .db-order[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .db-rr button.on { color: var(--accent); background: var(--accent-soft); }
 .db-rr-in { width: 52px; height: 26px; padding: 0 4px; border-radius: 4px; font: inherit; font-size: 12px; background: var(--bg); color: var(--text-strong); border: 1px solid var(--panel-2); }
 .db-rr .db-order { color: var(--text-strong); border: 1px solid var(--border); margin-left: 4px; }

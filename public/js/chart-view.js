@@ -8,7 +8,7 @@ import { createFeed, tfById, parseSymbol, displayTicker, isCryptoSymbol, sourceN
 import { tfIdOf } from './timeframes.js';
 import { INDICATORS, PALETTE, UP, DOWN, defaultParams, indicatorLabel, optionLabel, heikinAshi, heikinAshiAt } from './indicators.js';
 import { DrawingLayer, DRAW_COLORS, VIS_GROUPS, newDrawingVis, TOOLS } from './drawings.js';
-import { WIDTHS, TEXT_SIZES, TEXT_TOOLS, RR_PRESETS, templates, styleOf, atmRatio, ratioOf } from './draw-tools.js';
+import { WIDTHS, TEXT_SIZES, TEXT_TOOLS, RR_PRESETS, templates, styleOf, atmRatio, ratioOf, POS_UNITS, posUnit, levelsValid } from './draw-tools.js';
 import { BandFill, Countdown, TradeLines } from './primitives.js';
 import { engine, scriptStore } from './scripts.js';
 import { canRunCommunity } from './community.js';
@@ -258,6 +258,7 @@ export class ChartView {
         <textarea class="db-text" rows="1" placeholder="${t('draw.tool.text')}" maxlength="400" hidden></textarea>
         <div class="db-rr" hidden>
           ${RR_PRESETS.map((r) => `<button data-rr="${r}" title="${t('draw.rr.tip', { r })}">1:${r}</button>`).join('')}
+          <select class="db-sel db-unit" data-unit title="${t('draw.unit.tip')}" aria-label="${t('draw.unit.tip')}">${POS_UNITS.map((u) => `<option value="${u}">${t(`draw.unit.${u}`)}</option>`).join('')}</select>
           <input class="db-rr-in" type="number" min="0.1" max="20" step="0.1" title="${t('draw.rr.custom')}" aria-label="${t('draw.rr.custom')}">
           <button data-db="order" class="db-order" title="${t('draw.order.tip')}">${t('draw.order.btn')}</button>
         </div>
@@ -343,6 +344,9 @@ export class ChartView {
 
     this.drawings = new DrawingLayer({
       formatPrice: (v) => this.formatPrice(v),
+      getQty: () => this.hooks.positionInfo?.(this)?.qty ?? null,
+      getTick: () => 1 / 10 ** (this.meta.precision ?? 2),
+      getInstrument: () => ({ symbol: this.state.symbol, precision: this.meta.precision ?? 2 }),
       onToolChange: (t) => this.hooks.onToolChange?.(this, t),
       onSelect: (d) => this.showDrawBar(d),
       theme: { bg: THEMES[currentTheme].bg, text: THEMES[currentTheme].strong },
@@ -540,7 +544,14 @@ export class ChartView {
       if (act === 'tpl') { const box = bar.querySelector('.db-tpl'); box.hidden = !box.hidden; bar.querySelector('.db-vis-box').hidden = true; this.renderTemplates(); return; }
       if (act === 'bg') { const d = this.drawings.selected; if (d) this.drawings.updateSelected({ bg: !d.bg }); return; }
       if (act === 'lock') { const d = this.drawings.selected; if (d) this.drawings.updateSelected({ locked: !d.locked }); return; }
-      if (act === 'order') { const d = this.drawings.selected; if (d) this.hooks.onPositionOrder?.(this, d); return; }
+      if (act === 'order') {
+        const d = this.drawings.selected;
+        if (!d) return;
+        // A position with a level on the wrong side would not be the order it shows: say why instead.
+        if (!levelsValid(d.type, { entry: d.p1.price, target: d.p2.price, stop: d.p3.price })) { this.hooks.onToast?.(t('draw.pos.invalidToast')); return; }
+        this.hooks.onPositionOrder?.(this, d);
+        return;
+      }
       const rr = e.target.closest('[data-rr]')?.dataset.rr;
       if (rr) { this.drawings.setSelectedRatio(Number(rr)); atmRatio.set(Number(rr)); return; }
       const tpl = e.target.closest('[data-tpl-act]');
@@ -559,6 +570,11 @@ export class ChartView {
       const key = sel.dataset.st;
       this.drawings.updateSelected({ [key]: key === 'dash' ? sel.value : Number(sel.value) });
     }));
+    // The distance unit is one preference for every position on every chart.
+    const unitSel = bar.querySelector('[data-unit]');
+    unitSel.value = posUnit.get();
+    unitSel.addEventListener('change', () => { posUnit.set(unitSel.value); window.dispatchEvent(new Event('wickline:posunit')); });
+    window.addEventListener('wickline:posunit', () => { unitSel.value = posUnit.get(); this.drawings._request?.(); });
     const rrIn = bar.querySelector('.db-rr-in');
     rrIn.addEventListener('change', () => { const r = Number(rrIn.value); if (r > 0) { this.drawings.setSelectedRatio(r); atmRatio.set(r); } });
     bar.querySelector('.db-tpl').addEventListener('submit', (e) => {
@@ -655,6 +671,10 @@ export class ChartView {
       const r = Math.round(ratioOf(d) * 100) / 100;
       rr.querySelectorAll('[data-rr]').forEach((b) => b.classList.toggle('on', Math.abs(Number(b.dataset.rr) - r) < 0.01));
       if (document.activeElement !== rr.querySelector('.db-rr-in')) rr.querySelector('.db-rr-in').value = r || '';
+      const ok = levelsValid(d.type, { entry: d.p1.price, target: d.p2.price, stop: d.p3.price });
+      const order = rr.querySelector('[data-db="order"]');
+      order.setAttribute('aria-disabled', String(!ok)); // stays clickable, so the click can say why it does nothing
+      order.title = ok ? t('draw.order.tip') : t('draw.pos.invalidToast');
     }
     const lock = bar.querySelector('[data-db="lock"]');
     lock.classList.toggle('on', !!d.locked);

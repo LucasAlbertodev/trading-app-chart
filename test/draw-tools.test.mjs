@@ -230,18 +230,89 @@ test('risk:reward maths', () => {
   assert.equal(tools.atmRatio.get(), 2.5, 'out of range is ignored');
 });
 
+test('one click places a position: 0.25% stop, target at the chosen ratio, mirrored for a short', () => {
+  localStorage.clear();
+  const L = layer();
+  L.setTool('long');
+  click(L, 150, 200); // entry 200 at bar 5
+  assert.equal(L.items.length, 1, 'one click is enough');
+  assert.equal(L.pending, null, 'nothing waits for a second click');
+  const d = L.items[0];
+  assert.equal(d.type, 'long');
+  assert.equal(d.p1.price, 200);
+  near(d.p3.price, 199.5);
+  near(d.p2.price, 200.5, 1e-9);
+  assert.equal(d.p3.time, d.p1.time, 'the stop sits under the entry');
+  assert.ok(d.p2.time > d.p1.time, 'the box has a width to the right');
+  assert.equal(L.tool, 'cursor', 'the tool is released after drawing');
+  assert.equal(L.selectedId, d.id, 'and the new position is selected');
+  L.setTool('short');
+  click(L, 150, 200);
+  const s = L.items[1];
+  near(s.p2.price, 199.5);
+  near(s.p3.price, 200.5);
+});
+
 test('new positions use the chosen ratio; presets move the target', () => {
   localStorage.clear();
   tools.atmRatio.set(2);
   const L = layer();
   L.setTool('long');
-  click(L, 150, 100); click(L, 200, 80); // entry 100, target 80 (y = price here)
+  click(L, 150, 200);
   const d = L.items[0];
-  assert.equal(d.p3.price, 110, 'stop at half the target distance (1:2)');
+  near(d.p3.price, 199.5);
+  near(d.p2.price, 201, 1e-9);
   near(tools.ratioOf(d), 2);
   L.setSelectedRatio(3);
   near(tools.ratioOf(d), 3);
-  assert.equal(d.p3.price, 110, 'the stop stays');
+  near(d.p3.price, 199.5);
+  assert.equal(d.p3.price, 199.5, 'the stop stays');
+});
+
+test('dragging the stop or target past the entry stops one tick from it', () => {
+  localStorage.clear();
+  const wide = (type) => {
+    localStorage.clear(); // layers share one storage key: start from an empty chart
+    const L = layer();
+    L.getTick = () => 0.5;
+    L.setTool(type);
+    click(L, 150, 200); // entry 200 at bar 5
+    const d = L.items[0];
+    // A wide box so the handles are far apart: target and stop 20 away on their own sides.
+    const up = type === 'long';
+    d.p2 = { ...d.p2, price: up ? 220 : 180 };
+    d.p3 = { ...d.p3, price: up ? 180 : 220 };
+    return { L, d, x2: 100 + 10 * Math.round(L.logicalFromTime(d.p2.time)) };
+  };
+  // Long: the stop dragged above the entry.
+  let x2;
+  let { L, d } = wide('long');
+  assert.equal(L.beginDrag(150, 180), true, 'grab the stop');
+  L.dragMove(150, 230); L.endDrag();
+  assert.equal(d.p3.price, 199.5, 'stop clamped just below the entry');
+  assert.equal(d.p3.time, d.p1.time);
+  assert.equal(d.p2.price, 220, 'the target did not move');
+  // Long: the target dragged below the entry.
+  ({ L, d, x2 } = wide('long'));
+  assert.equal(L.beginDrag(x2, 220), true, 'grab the target');
+  L.dragMove(x2, 150); L.endDrag();
+  assert.equal(d.p2.price, 200.5, 'target clamped just above the entry');
+  assert.equal(d.p3.price, 180);
+  // Valid drags are free.
+  ({ L, d, x2 } = wide('long'));
+  L.beginDrag(x2, 220); L.dragMove(x2, 260); L.endDrag();
+  assert.equal(d.p2.price, 260, 'a valid target moves freely');
+  L.beginDrag(150, 180); L.dragMove(150, 170); L.endDrag();
+  assert.equal(d.p3.price, 170, 'a valid stop moves freely');
+  // Short: mirrored.
+  ({ L, d, x2 } = wide('short'));
+  L.beginDrag(150, 220); L.dragMove(150, 150); L.endDrag();
+  assert.equal(d.p3.price, 200.5, 'short: stop clamped just above the entry');
+  L.beginDrag(x2, 180); L.dragMove(x2, 250); L.endDrag();
+  assert.equal(d.p2.price, 199.5, 'short: target clamped just below the entry');
+  // The ratio presets keep working on a clamped position.
+  L.setSelectedRatio(2);
+  assert.ok(tools.levelsValid('short', { entry: d.p1.price, target: d.p2.price, stop: d.p3.price }));
 });
 
 test('a position becomes a market, limit or stop paper order', () => {
@@ -267,6 +338,148 @@ test('once stops; every waits a minute; daily once per day', () => {
   assert.equal(fireDecision({ repeat: 'every', triggeredAt: now - REPEAT_COOLDOWN_MS }, now).fire, true);
   assert.equal(fireDecision({ repeat: 'daily', triggeredAt: now - 3_600_000 }, now).fire, false);
   assert.equal(fireDecision({ repeat: 'daily', triggeredAt: now - 86_400_000 }, now).fire, true);
+});
+
+console.log('Position units, default levels, valid levels and label spacing');
+test('unitFor: pips for forex (JPY pairs 0.01), points for the rest', () => {
+  assert.deepEqual(tools.unitFor('CAPITAL:EURUSD'), { id: 'pips', size: 0.0001 });
+  assert.deepEqual(tools.unitFor('OANDA:EUR_USD'), { id: 'pips', size: 0.0001 });
+  assert.deepEqual(tools.unitFor('LOCAL:EURUSD'), { id: 'pips', size: 0.0001 });
+  assert.deepEqual(tools.unitFor('CAPITAL:USDJPY'), { id: 'pips', size: 0.01 });
+  assert.deepEqual(tools.unitFor('OANDA:GBP_JPY'), { id: 'pips', size: 0.01 });
+  for (const s of ['CAPITAL:US100', 'OANDA:NAS100_USD', 'LOCAL:USATECHIDXUSD', 'CAPITAL:GOLD', 'LOCAL:XAUUSD', 'OANDA:XAU_USD', 'CAPITAL:BTCUSD', 'NASDAQ:AAPL', '', undefined]) {
+    assert.deepEqual(tools.unitFor(s), { id: 'pts', size: 1 }, String(s));
+  }
+});
+
+test('resolveUnit: auto follows the instrument, the others are explicit', () => {
+  assert.equal(tools.resolveUnit('auto', 'CAPITAL:US100', 1).id, 'pts');
+  assert.equal(tools.resolveUnit('auto', 'CAPITAL:EURUSD', 5).id, 'pips');
+  assert.equal(tools.resolveUnit(undefined, 'CAPITAL:EURUSD', 5).id, 'pips', 'no preference is auto');
+  assert.deepEqual(tools.resolveUnit('pts', 'CAPITAL:EURUSD', 5), { id: 'pts', size: 1 });
+  assert.deepEqual(tools.resolveUnit('ticks', 'CAPITAL:US100', 1), { id: 'ticks', size: 0.1 });
+  assert.deepEqual(tools.resolveUnit('pct', 'CAPITAL:US100', 1), { id: 'pct', size: null });
+  assert.deepEqual(tools.resolveUnit('pips', 'CAPITAL:USDJPY', 3), { id: 'pips', size: 0.01 });
+  assert.equal(tools.resolveUnit('pips', 'CAPITAL:US100', 1).size, 1, 'a pip is 10 ticks outside forex (10 x 0.1)');
+});
+
+test('toUnits and formatDistance: the Nasdaq and EUR/USD examples', () => {
+  const nas = { precision: 1, entry: 27531.2 };
+  const pts = tools.resolveUnit('auto', 'CAPITAL:US100', 1);
+  assert.equal(tools.toUnits(27531.2 - 27530.5, pts, nas), 0.7, 'float noise removed');
+  assert.equal(tools.formatDistance(0.7, 'pts'), '0.7 pts');
+  assert.equal(tools.formatDistance(tools.toUnits(33.29, pts, nas), 'pts'), '33.3 pts');
+  const fx = tools.resolveUnit('auto', 'CAPITAL:EURUSD', 5);
+  assert.equal(tools.formatDistance(tools.toUnits(1.15124 - 1.15, fx, { entry: 1.15 }), 'pips'), '12.4 pips');
+  const jpy = tools.resolveUnit('auto', 'CAPITAL:USDJPY', 3);
+  assert.equal(tools.toUnits(0.25, jpy, { entry: 150 }), 25, 'USD/JPY pips are 0.01');
+  const ticks = tools.resolveUnit('ticks', 'CAPITAL:US100', 1);
+  assert.equal(tools.formatDistance(tools.toUnits(0.7, ticks, nas), 'ticks'), '7 ticks');
+  assert.equal(tools.formatDistance(1, 'ticks'), '1 tick');
+  const pct = tools.resolveUnit('pct', 'CAPITAL:US100', 1);
+  assert.equal(tools.formatDistance(tools.toUnits(68.8, pct, { entry: 27520 }), 'pct'), '0.25%');
+  assert.equal(tools.toUnits(-5, pts, nas), 5, 'distances are unsigned');
+  assert.equal(tools.toUnits(5, pct, { entry: 0 }), null);
+  assert.equal(tools.toUnits(NaN, pts, nas), null);
+  assert.equal(tools.formatDistance(null, 'pts'), '—');
+  assert.equal(tools.formatDistance(0.03, 'pts'), '0.03 pts', 'a few ticks never read as 0.0');
+  assert.equal(tools.formatDistance(0.85, 'pts'), '0.85 pts', 'under 1: two decimals');
+  assert.equal(tools.formatDistance(1.85, 'pts'), '1.9 pts', 'half rounds up, not down to 1.8');
+  assert.equal(tools.formatDistance(7, 'pts'), '7.0 pts', 'the spec example is unchanged');
+  assert.equal(tools.formatDistance(0.5, 'pips'), '0.5 pips', 'a trailing zero under 1 is dropped');
+});
+
+test('posUnit: defaults to auto, keeps a valid choice, ignores junk', () => {
+  localStorage.clear();
+  assert.equal(tools.posUnit.get(), 'auto');
+  tools.posUnit.set('pips');
+  assert.equal(tools.posUnit.get(), 'pips');
+  tools.posUnit.set('furlongs');
+  assert.equal(tools.posUnit.get(), 'pips', 'an unknown unit is ignored');
+  localStorage.setItem('wickline.posUnit', 'bogus');
+  assert.equal(tools.posUnit.get(), 'auto', 'a corrupt saved value falls back to auto');
+  localStorage.clear();
+});
+
+test('formatMoney: distance x size, signed, "" when the size is unknown', () => {
+  assert.equal(tools.formatMoney(-33.29, 3), '-$99.87', 'the spec example: quantity 3, stop 33.29 away');
+  assert.equal(tools.formatMoney(8.2167, 3), '+$24.65');
+  assert.equal(tools.formatMoney(1500, 10), '+$15,000.00');
+  assert.equal(tools.formatMoney(0.03, 0.1), '+$0.00');
+  assert.equal(tools.formatMoney(5, 0), '');
+  assert.equal(tools.formatMoney(5, undefined), '');
+  assert.equal(tools.formatMoney(NaN, 2), '');
+});
+
+test('defaultLevels: 0.25% stop and the ATM ratio for the target, mirrored for a short', () => {
+  const l = tools.defaultLevels('long', 20000, 1);
+  assert.deepEqual([l.stop, l.target], [19950, 20050]);
+  const l2 = tools.defaultLevels('long', 20000, 2);
+  assert.deepEqual([l2.stop, l2.target], [19950, 20100]);
+  const s = tools.defaultLevels('short', 20000, 3);
+  assert.deepEqual([s.stop, s.target], [20050, 19850]);
+  assert.deepEqual(tools.defaultLevels('long', 100, 0), tools.defaultLevels('long', 100, 1), 'a bad ratio falls back to 1:1');
+  const c = tools.defaultLevels('long', 20000, 1, 1);
+  assert.deepEqual([c.stop, c.target], [19800, 20200]);
+});
+
+test('clampLevels: stop and target stay on their sides, one tick from the entry', () => {
+  const at = (type, target, stop) => tools.clampLevels(type, { entry: 100, target, stop }, 0.5);
+  assert.deepEqual(at('long', 110, 95), { entry: 100, target: 110, stop: 95 }, 'valid levels are untouched');
+  assert.deepEqual(at('long', 110, 103), { entry: 100, target: 110, stop: 99.5 }, 'stop above the entry');
+  assert.deepEqual(at('long', 90, 95), { entry: 100, target: 100.5, stop: 95 }, 'target below the entry');
+  assert.deepEqual(at('long', 100, 100), { entry: 100, target: 100.5, stop: 99.5 }, 'on the entry');
+  assert.deepEqual(at('short', 90, 105), { entry: 100, target: 90, stop: 105 });
+  assert.deepEqual(at('short', 90, 97), { entry: 100, target: 90, stop: 100.5 }, 'short: stop below the entry');
+  assert.deepEqual(at('short', 120, 105), { entry: 100, target: 99.5, stop: 105 }, 'short: target above the entry');
+  assert.deepEqual(tools.clampLevels('long', { entry: 100, target: 90, stop: 110 }, 0), { entry: 100, target: 100, stop: 100 }, 'no tick known');
+});
+
+test('levelsValid: flags a saved position with its levels on the wrong side', () => {
+  assert.equal(tools.levelsValid('long', { entry: 100, target: 110, stop: 95 }), true);
+  assert.equal(tools.levelsValid('short', { entry: 100, target: 90, stop: 105 }), true);
+  assert.equal(tools.levelsValid('long', { entry: 27531.2, target: 27530.5, stop: 27531.4 }), false, 'the screenshot case');
+  assert.equal(tools.levelsValid('short', { entry: 100, target: 110, stop: 95 }), false);
+  assert.equal(tools.levelsValid('long', { entry: 100, target: 100, stop: 95 }), false, 'target on the entry');
+});
+
+test('spreadChips: never closer than the gap, inside the chart, same chips in the same order', () => {
+  const gap = 20;
+  assert.deepEqual(tools.spreadChips([100, 50, 150], gap, 0, 400), [100, 50, 150], 'far apart: unchanged');
+  const close = tools.spreadChips([100, 98, 101], gap, 0, 400); // entry, target, stop at almost the same y
+  const sorted = [...close].sort((a, b) => a - b);
+  for (let i = 1; i < 3; i++) assert.ok(sorted[i] - sorted[i - 1] >= gap - 1e-9, `gap ${close}`);
+  assert.ok(close[1] < close[0] && close[0] < close[2], `keeps their vertical order ${close}`);
+  const equal = tools.spreadChips([100, 100, 100], gap, 0, 400);
+  assert.ok(equal[0] < equal[1] && equal[1] < equal[2], `ties keep entry, target, stop ${equal}`);
+  const low = tools.spreadChips([390, 395, 399], gap, 10, 400);
+  assert.ok(Math.max(...low) <= 400 && Math.min(...low) >= 10, `inside the bottom edge ${low}`);
+  assert.ok(low[1] - low[0] >= gap && low[2] - low[1] >= gap, `still spaced at the bottom ${low}`);
+  const high = tools.spreadChips([0, 2, 4], gap, 10, 400);
+  assert.ok(Math.min(...high) >= 10 && Math.max(...high) - Math.min(...high) >= 2 * gap - 1e-9, `inside the top edge ${high}`);
+  const tight = tools.spreadChips([5, 6, 7], gap, 0, 30); // 3 chips do not fit in 30px with a 20px gap
+  assert.equal(tight[0], 0, 'stacked from the top');
+  assert.ok(tight[1] - tight[0] >= gap && tight[2] - tight[1] >= gap, `still spaced ${tight}`);
+  assert.deepEqual(tools.spreadChips([], gap, 0, 100), []);
+  assert.deepEqual(tools.spreadChips([50], gap, 0, 100), [50]);
+});
+
+test('layoutChipColumn: one column right of the box, in order, spaced, inside the chart', () => {
+  const base = { chartWidth: 800, widths: [120, 140, 130], gap: 24, top: 12, bottom: 400 };
+  // A long on a small box: target above the entry, stop below, 3px apart. Slots are still top to bottom.
+  const a = tools.layoutChipColumn({ ...base, boxRight: 300, levelYs: [200, 197, 203] });
+  assert.equal(a.left, 308, 'just right of the box');
+  assert.ok(a.ys[1] - a.ys[0] >= 24 && a.ys[2] - a.ys[1] >= 24, `spaced ${a.ys}`);
+  assert.ok(a.ys[0] < a.ys[1] && a.ys[1] < a.ys[2], 'always Entry, Target, Stop from top to bottom');
+  // Far apart levels: the column follows their vertical span.
+  const b = tools.layoutChipColumn({ ...base, boxRight: 300, levelYs: [200, 100, 300] });
+  assert.deepEqual(b.ys, [100, 200, 300]);
+  // The box reaches the right edge: the column is pulled back inside the chart.
+  const c = tools.layoutChipColumn({ ...base, boxRight: 780, levelYs: [200, 100, 300] });
+  assert.equal(c.left, 800 - 4 - 140);
+  // Levels near the bottom edge stay inside it.
+  const d = tools.layoutChipColumn({ ...base, boxRight: 300, levelYs: [395, 399, 405] });
+  assert.ok(Math.max(...d.ys) <= 400 && d.ys[1] - d.ys[0] >= 24, `inside ${d.ys}`);
 });
 
 console.log(failed ? `\n${failed} failed` : 'all passed');

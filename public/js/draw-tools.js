@@ -131,6 +131,133 @@ export function stopFor(entry, target, ratio) {
   return entry - (target - entry) / r;
 }
 
+// --- positions: units, default levels, valid levels and label spacing --------------------
+export const POS_UNITS = ['auto', 'pts', 'pips', 'ticks', 'pct'];
+const UNIT_KEY = 'wickline.posUnit';
+/** The unit position labels use, shared by every chart and kept between sessions. */
+export const posUnit = {
+  get() { const v = ls()?.getItem(UNIT_KEY); return POS_UNITS.includes(v) ? v : 'auto'; },
+  set(v) { if (POS_UNITS.includes(v)) ls()?.setItem(UNIT_KEY, v); },
+};
+const FX_CODES = new Set(['EUR', 'USD', 'GBP', 'JPY', 'CHF', 'AUD', 'NZD', 'CAD', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF',
+  'MXN', 'ZAR', 'TRY', 'SGD', 'HKD', 'CNH', 'CNY', 'ILS']);
+const cleanNum = (v) => Math.round(v * 1e8) / 1e8; // 0.7 minus float noise
+const tickOf = (precision) => 1 / 10 ** (Number.isInteger(precision) && precision >= 0 ? precision : 2);
+
+/** "CAPITAL:EURUSD", "OANDA:EUR_USD" and "LOCAL:EURUSD" → the pair's two codes, or null if it is not forex. */
+function fxPair(symbol) {
+  const code = String(symbol || '').split(':').pop().replace(/[^A-Za-z]/g, '').toUpperCase();
+  if (code.length !== 6) return null;
+  const [base, quote] = [code.slice(0, 3), code.slice(3)];
+  return FX_CODES.has(base) && FX_CODES.has(quote) ? [base, quote] : null;
+}
+
+/**
+ * The unit an instrument is measured in when the preference is "auto": pips for forex (0.0001,
+ * or 0.01 when the quote currency is JPY) and points (1.0 of price) for everything else.
+ */
+export function unitFor(symbol) {
+  const fx = fxPair(symbol);
+  if (!fx) return { id: 'pts', size: 1 };
+  return { id: 'pips', size: fx[1] === 'JPY' ? 0.01 : 0.0001 };
+}
+
+/**
+ * The unit to show for a preference ('auto' | 'pts' | 'pips' | 'ticks' | 'pct') and an instrument:
+ * { id, size } with size in price. A pip on an instrument that is not forex is 10 ticks.
+ */
+export function resolveUnit(pref, symbol, precision) {
+  const tick = tickOf(precision);
+  if (pref === 'pts') return { id: 'pts', size: 1 };
+  if (pref === 'ticks') return { id: 'ticks', size: tick };
+  if (pref === 'pct') return { id: 'pct', size: null };
+  if (pref === 'pips') return fxPair(symbol) ? unitFor(symbol) : { id: 'pips', size: tick * 10 };
+  return unitFor(symbol);
+}
+
+/** A price distance in a unit (see resolveUnit); percent is of the entry price. Always positive. */
+export function toUnits(distance, unit, { entry } = {}) {
+  const d = Math.abs(Number(distance));
+  if (!Number.isFinite(d)) return null;
+  if (unit.id === 'pct') return entry > 0 ? cleanNum((d / entry) * 100) : null;
+  return unit.size > 0 ? cleanNum(d / unit.size) : null;
+}
+
+/** "7.0 pts", "12.4 pips", "7 ticks", "0.25%"; "—" when there is no value. */
+export function formatDistance(value, unitId) {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (unitId === 'pct') return `${value.toFixed(2)}%`;
+  if (unitId === 'ticks') { const n = Math.round(value); return `${n} ${n === 1 ? 'tick' : 'ticks'}`; }
+  // One decimal, two under 1 so a few ticks never read as "0.0"; rounded half up on the shown digits
+  // (toFixed would turn 0.85 into 0.8 because of how 0.85 is stored).
+  const digits = value < 1 ? 2 : 1;
+  const shown = Math.round((value + Number.EPSILON) * 10 ** digits) / 10 ** digits;
+  const txt = shown.toFixed(digits);
+  return `${digits === 2 && txt.endsWith('0') ? txt.slice(0, -1) : txt} ${unitId}`; // 0.70 → 0.7, 0.03 stays
+}
+
+/**
+ * What a move of `distance` is worth in account currency at `qty` (the same distance x quantity the
+ * paper account uses): "+$24.65" for a gain, "-$99.87" for a loss; "" when the size is not known.
+ */
+export function formatMoney(distance, qty) {
+  if (!(qty > 0) || !Number.isFinite(distance)) return '';
+  const v = Math.round(Math.abs(distance) * qty * 100) / 100;
+  return `${distance < 0 ? '-' : '+'}$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Target and stop for a one-click position: stop `pct` % of the entry away, target at the reward:risk ratio. */
+export function defaultLevels(type, entry, ratio, pct = 0.25) {
+  const r = Number(ratio) > 0 ? Number(ratio) : 1;
+  const risk = Math.abs(entry) * (pct / 100);
+  return type === 'short' ? { target: entry - risk * r, stop: entry + risk } : { target: entry + risk * r, stop: entry - risk };
+}
+
+/**
+ * Levels that make sense: the target beyond the entry and the stop behind it (a long's target
+ * above and stop below, a short's the other way), each at least one tick away from the entry.
+ */
+export function clampLevels(type, { entry, target, stop }, tick) {
+  const t = tick > 0 ? tick : 0;
+  if (type === 'short') return { entry, target: Math.min(target, entry - t), stop: Math.max(stop, entry + t) };
+  return { entry, target: Math.max(target, entry + t), stop: Math.min(stop, entry - t) };
+}
+
+/** Whether a position's levels are on the right sides of the entry (a saved position can predate the checks). */
+export function levelsValid(type, { entry, target, stop }) {
+  return type === 'short' ? target < entry && stop > entry : target > entry && stop < entry;
+}
+
+/**
+ * Where the Entry / Target / Stop chip column goes: just right of the box (`boxRight`), or against
+ * the chart's right edge when it would not fit. `widths` are the chips' widths in order and
+ * `levelYs` the pixel heights of their levels; the chips keep their order top to bottom and sit
+ * over the levels' vertical span, at least `gap` apart and inside [top, bottom].
+ */
+export function layoutChipColumn({ boxRight, chartWidth, widths, levelYs, gap, top, bottom, pad = 8 }) {
+  const colW = Math.max(0, ...widths);
+  let left = boxRight + pad;
+  if (left + colW > chartWidth - 4) left = Math.max(4, chartWidth - 4 - colW);
+  const wanted = [...levelYs].sort((a, b) => a - b);
+  return { left, ys: spreadChips(wanted, gap, top, bottom) };
+}
+
+/**
+ * Vertical positions for chips that want to sit at `ys` (in pixels, one per chip, any order):
+ * at least `minGap` apart and inside [top, bottom], keeping their top-to-bottom order (ties keep
+ * the chips' own order). If they cannot all fit, they are stacked from `top` with `minGap` between.
+ */
+export function spreadChips(ys, minGap, top, bottom) {
+  const n = ys.length;
+  const order = [...ys.keys()].sort((a, b) => (ys[a] - ys[b]) || (a - b));
+  const out = new Array(n);
+  let prev = -Infinity;
+  for (const i of order) { prev = Math.max(Math.min(Math.max(ys[i], top), bottom), prev + minGap); out[i] = prev; }
+  for (let k = n - 1, next = bottom + minGap; k >= 0; k--) { const i = order[k]; out[i] = Math.min(out[i], next - minGap); next = out[i]; }
+  for (let k = 0, prevY = -Infinity; k < n; k++) { const i = order[k]; out[i] = Math.max(out[i], top, prevY + minGap); prevY = out[i]; }
+  return out;
+}
+
 /** Target price for an entry and stop at a given reward:risk ratio. */
 export function targetFor(entry, stop, ratio) {
   const r = Number(ratio) > 0 ? Number(ratio) : 1;
