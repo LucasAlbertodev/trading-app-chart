@@ -1,6 +1,6 @@
 # SPEC 01 — Long/short position drawing UX
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** none (builds on the existing `long`/`short` drawings and the risk presets added in 1.2.0-beta.4)
 > **Date:** 2026-12-30
 > **Objective:** Make drawing a long or short position a one-click action whose entry, target and stop are shown, in this order, as non-overlapping labels measured in points, pips or ticks, and whose levels can never be invalid.
