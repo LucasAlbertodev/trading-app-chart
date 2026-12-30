@@ -211,6 +211,8 @@ function createView(state) {
     onCreateAlert: (x, price) => openAlertDialog(x.state.symbol, price),
     onContextMenu: (x, at) => openChartMenu(x, at),
     onToast: (msg) => toast(msg),
+    // The size a position's $ amounts use: the one a paper order from it would use.
+    positionInfo: (x) => ({ qty: trading.qtyFor(x) }),
     // A long/short drawing → a simulated (paper) order with its stop and target.
     onPositionOrder: (x, d) => {
       setActive(x);

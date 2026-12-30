@@ -15,7 +15,7 @@ Today a position is drawn with two clicks (entry, then target) and the stop appe
 
 - One-click creation: a single click places entry, stop and target; handles adjust them afterwards.
 - Default stop distance of 0.25% of the entry price; target from the saved ATM ratio (`atmRatio`, default 1:1).
-- Three label chips pinned just right of the box at the entry, target and stop levels, always ordered Entry → Target → Stop, with automatic vertical spacing so they never overlap.
+- Three label chips in one column just right of the box, always top to bottom in the order Entry → Target → Stop (whatever the price order of the levels), with a thin leader line from each chip to its level and automatic vertical spacing so they never overlap.
 - Each chip shows the price and the distance from entry in the chosen unit; Target and Stop also show `$` reward / `$` risk when a size is known.
 - Distance unit chosen automatically by instrument (pips for forex, points for everything else) with an override selector in the drawing bar: Auto / Points / Pips / Ticks / %.
 - Invalid levels are prevented: dragging the stop or target past the entry is clamped to one tick from the entry on the correct side.
@@ -60,7 +60,7 @@ Conventions:
 1. Add the pure helpers above to `public/js/draw-tools.js` and cover them in `test/draw-tools.test.mjs` (units for EURUSD, USDJPY, US100, XAUUSD; clamping on both sides; spacing with close and equal levels). The app is unchanged and runnable.
 2. Make creation one-click in `public/js/drawings.js`: the first click commits the drawing using `defaultLevels`; remove the second pending step for `long` and `short`. Manual test: click once on a chart, see a box with a stop below and a target above (long).
 3. Apply `clampLevels` when dragging `p2` or `p3` in `public/js/drawings.js`. Manual test: drag the stop above the entry of a long and see it stop one tick from the entry.
-4. Replace the three labels in the `long`/`short` branch of the render code in `public/js/drawings.js` with chips at the right edge, ordered Entry → Target → Stop and spaced by `spreadChips`, each showing price and distance via `toUnits`/`formatDistance`. Manual test: draw a tiny box and see three readable, ordered, non-overlapping chips.
+4. Replace the three labels in the `long`/`short` branch of the render code in `public/js/drawings.js` with a fixed Entry → Target → Stop column right of the box, laid out by a pure `layoutChipColumn` (using `spreadChips`) with leader lines to each level, each chip showing price and distance via `toUnits`/`formatDistance` (the entry chip shows the side and R:R). Manual test: draw a tiny box and see three readable, ordered, non-overlapping chips.
 5. Add the unit selector to the drawing bar in `public/js/chart-view.js` (`wickline.posUnit`, applies to all positions, re-renders on change) and the strings in `public/js/lang/en.js` and `public/js/lang/es.js` (other languages fall back to English through the `OPTIONAL` pattern in `test/i18n.test.mjs`).
 6. Show `$` reward and `$` risk on the Target and Stop chips through a new `positionInfo` hook that `public/js/app.js` provides (returns `{ qty }` from `trading.qtyFor`). Chips omit `$` when no quantity is known.
 7. Flag invalid saved positions: a warning chip on the box and `onPositionOrder` refusing with a toast; the drawing-bar button shows disabled. Add the strings in both languages.
@@ -70,7 +70,7 @@ Conventions:
 
 - [ ] One click with the Long tool creates a drawing with entry at the click price, stop 0.25% below, and target at the saved ATM ratio above; Short is mirrored.
 - [ ] Pressing Esc before the click cancels the tool and creates nothing.
-- [ ] The chips read top to bottom in the order Entry, Target, Stop for a long, and keep the order Entry, Target, Stop (as labels, not positions) for a short.
+- [ ] The chips read top to bottom in the order Entry, Target, Stop for both a long and a short, each joined by a leader line to its price level.
 - [ ] With levels 0.5 points apart on a 27,500 chart, no two chips overlap and every chip is fully inside the chart.
 - [ ] The Nasdaq example (entry 27,531.2, target 27,530.5) shows a distance in `pts` by default; EUR/USD shows `pips`; USD/JPY shows pips of 0.01.
 - [ ] Changing the selector to Ticks, `%` or Pips updates every position on the chart immediately and the choice survives a reload.
@@ -84,7 +84,8 @@ Conventions:
 
 - **Yes:** one click to create, with a fixed 0.25% default stop. Predictable on every instrument and timeframe; the user adjusts by dragging.
 - **No:** ATR-based default stop. Adapts better but needs indicator data on a drawing click; revisit if 0.25% proves wrong on 1m charts.
-- **Yes:** labels as chips at the right edge, in the order Entry → Target → Stop, spaced automatically. Works at any box size.
+- **Yes:** labels as one fixed column of chips right of the box, always Entry → Target → Stop from top to bottom, with leader lines to the levels. This is the reading order the user asked for; the cost is that leader lines can cross on a long (target above entry).
+- **No:** chips placed at their own levels (reads Target, Entry, Stop for a long). Closer to the prices, but not the requested order.
 - **No:** labels inside the box or one summary chip. Unreadable when small, or detached from the price they describe.
 - **Yes:** unit auto-detected, with a global override in the drawing bar. The override is global, not per drawing, so a chart never mixes units.
 - **Yes:** clamp invalid levels while dragging instead of allowing them and warning. A long with the stop above the entry has no meaning.
@@ -97,7 +98,7 @@ Conventions:
 | ---- | ---------- |
 | Forex detection by symbol name misclassifies exotic symbols | `unitFor` falls back to points; the override selector fixes any case, and the test covers EURUSD, USDJPY, US100, XAUUSD |
 | Removing the second click changes muscle memory and the e2e tests that draw with two clicks | Update `test/e2e-drawing.mjs` in step 8; the second point is still draggable through the target handle |
-| Chip spacing pushes a chip away from its level on dense charts | Draw a short leader line from the chip to its level and keep the entry chip on the level itself |
+| Leader lines cross on a long, and chips sit away from their levels | Thin lines in each chip's colour; chips hug the box's vertical span |
 | `$` is wrong for instruments with a contract multiplier | The convention matches `paper.js` (distance × quantity); a multiplier is out of scope and not shown as an error |
 
 ## What is **not** in this spec

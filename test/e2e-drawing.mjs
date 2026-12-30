@@ -151,11 +151,48 @@ app.whenReady().then(async () => {
     const last = await run(`${V}.bars.at(-1).close`);
     const yOf = (p) => run(`${V}.main.priceToCoordinate(${p})`);
     const xR = box.x + box.w * 0.8;
+    // Esc before the click cancels the tool: the click after it draws nothing.
+    await key('Escape');
+    const drawnBefore = await run(`${V}.drawings.items.length`);
     await clickAt(xR, box.y + (await yOf(last * 0.97)));
-    await clickAt(xR + 60, box.y + (await yOf(last * 0.99)));
+    check('Esc cancels the Long tool: the next click draws nothing', (await run(`${V}.drawings.items.length`)) === drawnBefore);
+    await run(`document.querySelector('[data-more="positions"]').click(); document.querySelector('#tool-menu [data-pick="long"]').click()`);
+    await clickAt(xR, box.y + (await yOf(last * 0.97))); // one click places the whole position
+    const one = await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); return { n: ${V}.drawings.items.length, e: d.p1.price, t: d.p2.price, s: d.p3.price, tool: ${V}.drawings.tool }; })()`);
+    check('one click creates the whole long: stop 0.25% below, target above, tool released',
+      one.n === drawnBefore + 1 && Math.abs((one.e - one.s) / one.e - 0.0025) < 1e-6 && one.t > one.e && one.tool === 'cursor', JSON.stringify(one));
     await run(`${V}.q('.draw-bar [data-rr="2"]').click()`);
     const pos = await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); return d && Math.abs(d.p2.price - d.p1.price) / Math.abs(d.p3.price - d.p1.price); })()`);
     check('long position: the 1:2 preset sets reward:risk to 2', Math.abs(pos - 2) < 0.01, String(pos));
+    // Dragging the stop above the entry stops one tick from it (real mouse drag on the stop handle).
+    const tick = await run(`1 / 10 ** (${V}.meta.precision ?? 2)`);
+    await run(`(() => { const d = ${V}.drawings.selected; d.p3.price = d.p1.price * 0.95; d.p2.price = d.p1.price * 1.05; ${V}.drawings._changed(true); })()`); // far enough apart to grab the stop handle
+    await wait(150);
+    const h = await run(`(() => { const d = ${V}.drawings.selected; const hp = ${V}.drawings._handles(d).find((q) => q[0] === 'p3'); return { x: hp[1], y: hp[2], entryY: ${V}.main.priceToCoordinate(d.p1.price) }; })()`);
+    await dragFrom(box.x + h.x, box.y + h.y, box.x + h.x, box.y + h.entryY - 60);
+    const dragged = await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); return { e: d.p1.price, s: d.p3.price, t: d.p2.price }; })()`);
+    check('dragging a long\'s stop above the entry leaves it one tick below', dragged.s < dragged.e && Math.abs(dragged.e - dragged.s - tick) < tick / 100 && dragged.t > dragged.e, JSON.stringify({ ...dragged, tick }));
+    // Put the stop back (1:2 again) so the order below is the usual one.
+    await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); d.p3.price = d.p1.price - (d.p2.price - d.p1.price) / 2; ${V}.drawings._changed(true); ${V}.drawings.select(d.id); })()`);
+
+    // A saved position with its stop on the wrong side: "Paper order" explains and places nothing.
+    const orders = () => run(`(JSON.parse(localStorage.getItem('wickline.paper') || '{}').orders || []).length`);
+    const ordersBefore = await orders();
+    await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); ${V}.__goodStop = d.p3.price; d.p3.price = d.p1.price + 1; ${V}.drawings._changed(true); ${V}.showDrawBar(d); })()`); // edited in place, so refresh the bar by hand
+    await wait(200);
+    check('an invalid position greys out "Paper order"', await run(`${V}.q('.draw-bar [data-db="order"]').getAttribute('aria-disabled') === 'true'`));
+    await run(`${V}.q('.draw-bar [data-db="order"]').click()`);
+    await wait(400);
+    const toastTxt = await run(`[...document.querySelectorAll('[class*=toast]')].map((e) => e.textContent).join(' ')`);
+    check('…it only shows a toast and places no order', /wrong side/i.test(toastTxt) && (await orders()) === ordersBefore, `${toastTxt} / ${await orders()} vs ${ordersBefore}`);
+    await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); d.p3.price = ${V}.__goodStop; ${V}.drawings._changed(true); ${V}.showDrawBar(d); })()`);
+    await wait(200);
+
+    // The distance unit is one shared preference that survives (it is saved), and the chips follow it.
+    await run(`(() => { const u = ${V}.q('.draw-bar [data-unit]'); u.value = 'ticks'; u.dispatchEvent(new Event('change')); })()`);
+    check('the unit selector saves the choice for every position', await run(`localStorage.getItem('wickline.posUnit')`) === 'ticks');
+    await run(`(() => { const u = ${V}.q('.draw-bar [data-unit]'); u.value = 'auto'; u.dispatchEvent(new Event('change')); })()`);
+
     await run(`${V}.q('.draw-bar [data-db="order"]').click()`);
     await wait(300);
     const order = await run(`(() => { const p = JSON.parse(localStorage.getItem('wickline.paper') || '{}'); return (p.orders || [])[0] || null; })()`);

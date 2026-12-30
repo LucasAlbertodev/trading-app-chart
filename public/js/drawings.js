@@ -5,8 +5,11 @@
 import { t } from './i18n.js';
 import { fixed } from './util.js';
 import {
-  DASHES, TEXT_TOOLS, templates, magnetPrice, GANN_LEVELS, gannLabel, distToPath, atmRatio, stopFor, targetFor,
+  DASHES, TEXT_TOOLS, templates, magnetPrice, GANN_LEVELS, gannLabel, distToPath, atmRatio, stopFor, targetFor, defaultLevels, clampLevels, posUnit, resolveUnit, toUnits, formatDistance, layoutChipColumn, formatMoney, levelsValid,
 } from './draw-tools.js';
+
+/** How many candles wide a one-click position starts out. */
+const POSITION_BARS = 20;
 
 const FIB_LEVELS = [
   [0, '#8E8A82'], [0.236, '#EC5246'], [0.382, '#FF9800'], [0.5, '#4CAF50'],
@@ -89,8 +92,11 @@ const visOnlyIn = (group) => Object.fromEntries(VIS_GROUPS.map((g) => [g, g === 
 const POINT_KEYS = ['p1', 'p2', 'p3'];
 
 export class DrawingLayer {
-  constructor({ formatPrice, onToolChange, onSelect, theme }) {
+  constructor({ formatPrice, onToolChange, onSelect, theme, getTick, getInstrument, getQty }) {
     this.formatPrice = formatPrice;
+    this.getInstrument = getInstrument || (() => ({ symbol: '', precision: 2 })); // for the position chips' units
+    this.getQty = getQty || (() => null); // the size a paper order would use (for the $ on the chips)
+    this.getTick = getTick || (() => 0); // the instrument's smallest price step (positions keep this far from the entry)
     this.onToolChange = onToolChange;
     this.onSelect = onSelect;
     this.theme = theme || { bg: '#0F1012', text: '#D9D5CD' };
@@ -397,6 +403,15 @@ export class DrawingLayer {
       this._commit(item);
       return true;
     }
+    // Long/short: one click places the whole position (entry, target and stop); handles adjust it.
+    if (this.tool === 'long' || this.tool === 'short') {
+      const item = this._newItem(p);
+      const lv = defaultLevels(item.type, p.price, atmRatio.get());
+      item.p2 = { time: this.timeFromLogical(Math.round(pt.logical) + POSITION_BARS), price: lv.target };
+      item.p3 = { time: p.time, price: lv.stop };
+      this._commit(item);
+      return true;
+    }
     if (!this.pending) {
       this.pending = { ...this._newItem(p), step: 1 };
       if (this.tool === 'channel') this.pending.p3 = { ...p };
@@ -508,8 +523,13 @@ export class DrawingLayer {
     const pt = this._point(x, y, false, true); // handles snap with the magnet
     if (!pt) return;
     const p = { time: this.timeFromLogical(Math.round(pt.logical)), price: pt.price };
-    if (d.handle === 'p3' && (item.type === 'long' || item.type === 'short')) {
-      item.p3 = { time: item.p1.time, price: pt.price };
+    if ((d.handle === 'p3' || d.handle === 'p2') && (item.type === 'long' || item.type === 'short')) {
+      // The stop and the target stay on their own side of the entry, at least one tick away.
+      const lv = { entry: item.p1.price, target: item.p2.price, stop: item.p3.price };
+      if (d.handle === 'p3') lv.stop = pt.price; else lv.target = pt.price;
+      const c = clampLevels(item.type, lv, this.getTick());
+      if (d.handle === 'p3') item.p3 = { time: item.p1.time, price: c.stop };
+      else item.p2 = { time: p.time, price: c.target };
     } else if (d.handle.startsWith('pts.')) {
       const i = Number(d.handle.slice(4));
       item.pts[i] = p;
@@ -858,12 +878,38 @@ export class DrawingLayer {
         ctx.lineWidth = 1;
         line(left, y1, left + w, y1);
         const entry = d.p1.price, target = d.p2.price, stop = d.p3.price;
-        const pct = (p) => `${p >= entry ? '+' : ''}${fixed(((p - entry) / entry) * 100, 2)}%`;
         const rr = Math.abs(stop - entry) ? Math.abs(target - entry) / Math.abs(stop - entry) : 0;
-        const cx = left + w / 2;
-        this._label(ctx, t('draw.target', { price: this.formatPrice(target), pct: pct(target) }), cx, y2 + (y2 < y1 ? -14 : 14), '#34B886');
-        this._label(ctx, t('draw.stop', { price: this.formatPrice(stop), pct: pct(stop) }), cx, y3 + (y3 < y1 ? -14 : 14), '#EC5246');
-        this._label(ctx, t(d.type === 'long' ? 'draw.longRR' : 'draw.shortRR', { rr: fixed(rr, 2) }), cx, y1, '#34373C');
+        // Entry, Target and Stop chips in one column right of the box, always in that order.
+        const { symbol, precision } = this.getInstrument();
+        const unit = resolveUnit(posUnit.get(), symbol, precision);
+        const qty = this.getQty();
+        const dist = (price) => {
+          const money = formatMoney(d.type === 'long' ? price - entry : entry - price, qty); // gain (+) or loss (-) at that level
+          return formatDistance(toUnits(price - entry, unit, { entry }), unit.id) + (money ? ` · ${money}` : '');
+        };
+        const chips = [
+          { text: t(d.type === 'long' ? 'draw.pos.long' : 'draw.pos.short', { price: this.formatPrice(entry), rr: fixed(rr, 2) }), bg: '#34373C', y: y1 },
+          { text: t('draw.pos.target', { price: this.formatPrice(target), dist: dist(target) }), bg: '#34B886', y: y2 },
+          { text: t('draw.pos.stop', { price: this.formatPrice(stop), dist: dist(stop) }), bg: '#EC5246', y: y3 },
+        ];
+        ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, sans-serif';
+        const lay = layoutChipColumn({ boxRight: left + w, chartWidth: size.width, widths: chips.map((c) => ctx.measureText(c.text).width + 12),
+          levelYs: chips.map((c) => c.y), gap: 24, top: 12, bottom: size.height - 12 });
+        // A saved position can predate the checks and have a level on the wrong side: say so on the chart.
+        if (!levelsValid(d.type, { entry, target, stop })) {
+          this._label(ctx, `⚠ ${t('draw.pos.invalid')}`, lay.left, Math.max(14, Math.min(lay.ys[0], ...lay.ys) - 26), '#E0A030', 'left', 11, '#1B1305');
+        }
+        chips.forEach((c, i) => {
+          // A thin leader line from the level (box edge) to its chip.
+          ctx.save();
+          ctx.globalAlpha = 0.7;
+          ctx.strokeStyle = c.bg;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([]);
+          line(Math.min(left + w, lay.left - 3), c.y, lay.left - 3, lay.ys[i]);
+          ctx.restore();
+          this._label(ctx, c.text, lay.left, lay.ys[i], c.bg, 'left');
+        });
         break;
       }
       default: break;
