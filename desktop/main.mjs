@@ -2,7 +2,7 @@
 // Runs the built-in server on this computer — so stocks, ETFs, forex and futures work without
 // any key, using the user's own internet connection — and shows the app in its own window.
 
-import { app, BrowserWindow, ipcMain, Menu, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, session, shell } from 'electron';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync, renameSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer, setOandaConfig, setCapitalConfig } from '../server.mjs';
 import { setupProxy } from './proxy.mjs';
 import { applyGpuSwitches, watchGpu, gpuState, setGpuBackend } from './gpu.mjs';
+import { setupHistory } from './history-ipc.mjs';
 import { oandaStatus } from '../lib/oanda.mjs';
 import { capitalStatus } from '../lib/capital.mjs';
 
@@ -340,6 +341,7 @@ app.whenReady().then(async () => {
   setupDesktopExtras();
   setupCapital();
   setupJournal();
+  setupHistory({ ipcMain, dialog, dir: app.getPath('userData'), isAppUrl, getWindow: () => BrowserWindow.getFocusedWindow() || mainWindow });
   try {
     origin = await startLocalServer();
   } catch (e) {

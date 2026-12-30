@@ -195,7 +195,18 @@ export class PaperAccount {
     if (!this.hasWork(symbol)) return [];
     // Between two trades the price moved through every level in between: a resting limit there
     // filled at its price, a stop triggered and filled at the next trade (this one).
-    return this.walk(symbol, [[finite(prev) ? prev : price, price, 'trades']], time);
+    const had = !!this.positions[symbol];
+    const fills = this.walk(symbol, [[finite(prev) ? prev : price, price, 'trades']], time);
+    if (had) this.track(symbol, price, price);
+    return fills;
+  }
+
+  /** Remembers the best and worst price a position has seen (for a trade's max take profit / max R). */
+  track(symbol, hi, lo) {
+    const p = this.positions[symbol];
+    if (!p) return;
+    p.hi = Math.max(p.hi ?? p.avg, hi);
+    p.lo = Math.min(p.lo ?? p.avg, lo);
   }
 
   /**
@@ -211,7 +222,11 @@ export class PaperAccount {
     const path = b.close >= b.open ? [b.open, b.low, b.high, b.close] : [b.open, b.high, b.low, b.close];
     const segs = [[finite(prev) ? prev : b.open, b.open, 'gap']];
     for (let i = 0; i < 3; i++) segs.push([path[i], path[i + 1], 'range']);
-    return this.walk(symbol, segs, time);
+    // Only a position already open before this candle saw all of its range.
+    const had = !!this.positions[symbol];
+    const fills = this.walk(symbol, segs, time);
+    if (had) this.track(symbol, b.high, b.low);
+    return fills;
   }
 
   hasWork(symbol) { return !!this.positions[symbol] || this.orders.some((o) => o.symbol === symbol); }
@@ -339,6 +354,7 @@ export class PaperAccount {
         pnl: round(gross - entryComm - exitComm, 8), pnlPct: ((price - p.avg) / p.avg) * 100 * dir,
         entryTime: p.opened, exitTime: time, reason,
         sl: p.sl0 ?? null, tp: p.tp0 ?? null, commission: round(entryComm + exitComm, 8),
+        hi: Math.max(p.hi ?? p.avg, p.avg, price), lo: Math.min(p.lo ?? p.avg, p.avg, price),
       };
       this.trades.push(trade);
       fill.trade = trade.id;

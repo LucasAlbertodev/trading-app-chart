@@ -284,13 +284,23 @@ export class BacktestPanel {
   }
 
   // --- grabación desde el replay (trading.js) ---------------------------------
-  /** Balance con el que empezará el próximo replay si continúa una sesión (o null). */
+  /** Set by the "Create session" dialog for the replay it is about to start. */
+  prepareSession({ name, balance, strategyId, replayEnd } = {}) {
+    if (strategyId && strategyId !== this.journal.data.activeStrategyId) this.journal.setActiveStrategy(strategyId);
+    if (this.journal.data.continueSessionId) this.journal.setContinueSession(null);
+    this.pendingSession = { name, balance, replayEnd };
+  }
+
+  /** Balance con el que empezará el próximo replay: el del diálogo, el de la sesión que continúa, o null. */
   nextBalance() {
+    if (this.pendingSession?.balance > 0) return this.pendingSession.balance;
     const s = this.journal.continueSession;
     return s ? this.journal.balanceOf(s.id) : null;
   }
   startSession({ symbol, tf, startBalance, replayFrom }) {
-    return this.journal.startSession({ symbol, tf, startBalance, replayFrom }).id;
+    const p = this.pendingSession || {};
+    this.pendingSession = null;
+    return this.journal.startSession({ symbol, tf, startBalance, replayFrom, name: p.name, replayEnd: p.replayEnd }).id;
   }
   recordTrade(sessionId, trade) { return this.journal.addTrade(sessionId, trade); }
   endSession(sessionId, info) { this.journal.endSession(sessionId, info); this.flush(); }

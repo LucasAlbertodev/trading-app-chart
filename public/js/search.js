@@ -1,4 +1,4 @@
-import { searchCrypto, searchYahoo, searchOanda, searchCapital, warmSymbolLists, parseSymbol } from './datafeed.js';
+import { searchCrypto, searchYahoo, searchOanda, searchCapital, searchLocal, warmSymbolLists, parseSymbol } from './datafeed.js';
 import { isServerMode } from './env.js';
 import { $, esc } from './util.js';
 import { t, lang } from './i18n.js';
@@ -56,6 +56,7 @@ function sourceOf(r) {
   if (src === 'COINBASE') return { key: 'coinbase', label: 'Coinbase' };
   if (src === 'OANDA') return { key: 'oanda', label: 'OANDA' };
   if (src === 'CAPITAL') return { key: 'capital', label: 'Capital.com' };
+  if (src === 'LOCAL') return { key: 'local', label: t('search.local') };
   return isServerMode() ? { key: 'yahoo', label: 'Yahoo' } : { key: 'twelvedata', label: 'Twelve Data' };
 }
 
@@ -141,7 +142,9 @@ export class SymbolSearch {
     this.yahoo = [];
     this.oanda = [];
     this.capital = [];
+    this.local = [];
     this.render(q);
+    searchLocal(q).then((rows) => { if (seq === this.seq) { this.local = rows; this.render(q); } }).catch(() => {});
     if (!q) return;
     searchOanda(q)
       .then((rows) => { if (seq === this.seq) { this.oanda = rows; this.render(q); } })
@@ -160,13 +163,13 @@ export class SymbolSearch {
   }
 
   render(q) {
-    const rows = q ? mergeResults([this.capital || [], this.oanda || [], this.yahoo, this.crypto], q) : POPULAR;
+    const rows = q ? mergeResults([this.local || [], this.capital || [], this.oanda || [], this.yahoo, this.crypto], q) : POPULAR;
     this.rows = rows;
     let html = q ? '' : `<div class="sr-section">${t('search.popular')}</div>`;
     rows.forEach((r, i) => {
       const src = sourceOf(r);
       // Crypto rows: the exchange is the source. Others: the exchange, then where the data comes from.
-      const exch = src.key === 'binance' || src.key === 'coinbase' || src.key === 'oanda' || src.key === 'capital' ? '' : shortExchange(r.exchange);
+      const exch = src.key === 'binance' || src.key === 'coinbase' || src.key === 'oanda' || src.key === 'capital' || src.key === 'local' ? '' : shortExchange(r.exchange);
       html += `<div class="sr-row" data-i="${i}">
           <span class="sr-ticker">${esc(r.ticker)}</span>
           <span class="sr-name">${esc(r.name)}</span>

@@ -2,11 +2,13 @@
 // compare symbols, drawings, alerts lines and legend. The app shell creates one per layout cell.
 // Bar replay also lives here: the chart shows history up to a chosen candle and steps forward.
 
+import { SPEEDS, JUMPS, jumpTarget } from './replay-tools.js';
 import * as LWC from '../vendor/lightweight-charts.mjs';
 import { createFeed, tfById, parseSymbol, displayTicker, isCryptoSymbol, sourceName } from './datafeed.js';
 import { tfIdOf } from './timeframes.js';
 import { INDICATORS, PALETTE, UP, DOWN, defaultParams, indicatorLabel, optionLabel, heikinAshi, heikinAshiAt } from './indicators.js';
-import { DrawingLayer, DRAW_COLORS, VIS_GROUPS, newDrawingVis } from './drawings.js';
+import { DrawingLayer, DRAW_COLORS, VIS_GROUPS, newDrawingVis, TOOLS } from './drawings.js';
+import { WIDTHS, TEXT_SIZES, TEXT_TOOLS, RR_PRESETS, templates, styleOf, atmRatio, ratioOf, POS_UNITS, posUnit, levelsValid } from './draw-tools.js';
 import { BandFill, Countdown, TradeLines } from './primitives.js';
 import { engine, scriptStore } from './scripts.js';
 import { canRunCommunity } from './community.js';
@@ -145,7 +147,10 @@ const ICON_PLAY = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></svg>';
 const ICON_STEP = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 5.5v13l9-6.5z" fill="currentColor"/><path d="M16.5 5.5h2.5v13h-2.5z" fill="currentColor"/></svg>';
 const ICON_CUT = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v18" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.5 2.5"/><path d="M5 9l-2 3 2 3M19 9l2 3-2 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-export const REPLAY_SPEEDS = [[0.5, '0.5×'], [1, '1×'], [2, '2×'], [3, '3×'], [5, '5×'], [10, '10×']];
+export const REPLAY_SPEEDS = SPEEDS.map((v) => [v, `${v}×`]);
+const ICON_LOCK = '<svg viewBox="0 0 24 24" width="16" height="16"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+/** A text box that grows with its lines (up to 6). */
+const autoGrow = (el) => { el.rows = Math.min(6, Math.max(1, String(el.value).split('\n').length)); };
 const ICON_BELL = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 
 /**
@@ -245,11 +250,25 @@ export class ChartView {
       <div class="pane-legends"></div>
       <div class="draw-bar" hidden>
         <div class="db-colors">${DRAW_COLORS.map((c) => `<button data-color="${c}" style="--c:${c}" aria-label="${t('chart.colorAria', { color: c })}"></button>`).join('')}</div>
-        <input class="db-text" placeholder="${t('draw.tool.text')}" maxlength="80" hidden>
+        <select class="db-sel" data-st="width" title="${t('draw.style.width')}" aria-label="${t('draw.style.width')}">${WIDTHS.map((w) => `<option value="${w}">${w}px</option>`).join('')}</select>
+        <select class="db-sel" data-st="dash" title="${t('draw.style.line')}" aria-label="${t('draw.style.line')}">
+          <option value="solid">───</option><option value="dashed">─ ─</option><option value="dotted">···</option></select>
+        <select class="db-sel" data-st="textSize" title="${t('draw.style.size')}" aria-label="${t('draw.style.size')}">${TEXT_SIZES.map((z) => `<option value="${z}">${z}</option>`).join('')}</select>
+        <button data-db="bg" class="db-tog" title="${t('draw.style.bg')}" aria-pressed="false">${t('draw.style.bgShort')}</button>
+        <textarea class="db-text" rows="1" placeholder="${t('draw.tool.text')}" maxlength="400" hidden></textarea>
+        <div class="db-rr" hidden>
+          ${RR_PRESETS.map((r) => `<button data-rr="${r}" title="${t('draw.rr.tip', { r })}">1:${r}</button>`).join('')}
+          <select class="db-sel db-unit" data-unit title="${t('draw.unit.tip')}" aria-label="${t('draw.unit.tip')}">${POS_UNITS.map((u) => `<option value="${u}">${t(`draw.unit.${u}`)}</option>`).join('')}</select>
+          <input class="db-rr-in" type="number" min="0.1" max="20" step="0.1" title="${t('draw.rr.custom')}" aria-label="${t('draw.rr.custom')}">
+          <button data-db="order" class="db-order" title="${t('draw.order.tip')}">${t('draw.order.btn')}</button>
+        </div>
         <button data-db="alert" title="${t('chart.alertAtPrice')}" hidden>${ICON_BELL}</button>
+        <button data-db="lock" class="db-tog" title="${t('draw.lock')}" aria-pressed="false">${ICON_LOCK}</button>
+        <button data-db="tpl" class="db-vis-btn" title="${t('draw.tpl.title')}" aria-haspopup="true">${t('draw.tpl.btn')}</button>
         <button data-db="vis" class="db-vis-btn" title="${t('draw.vis.title')}" aria-haspopup="true">${t('draw.vis.btn')}</button>
         <button data-db="delete" title="${t('chart.deleteDel')}">${ICON_TRASH}</button>
-        <div class="db-vis" hidden>
+        <div class="db-tpl db-vis" hidden></div>
+        <div class="db-vis db-vis-box" hidden>
           <div class="menu-title">${t('draw.vis.title')}</div>
           ${VIS_GROUPS.map((g) => `<label class="menu-check"><input type="checkbox" data-vis="${g}"> ${t(`draw.vis.${g}`)}</label>`).join('')}
           <div class="menu-sep"></div>
@@ -272,8 +291,11 @@ export class ChartView {
         <button data-rp="play" title="${t('chart.replay.playTitle')}" aria-label="${t('chart.replay.playAria')}">${ICON_PLAY}</button>
         <button data-rp="step" title="${t('chart.replay.stepTitle')}" aria-label="${t('chart.replay.stepAria')}">${ICON_STEP}</button>
         <select data-rp="speed" title="${t('chart.replay.speedTitle')}" aria-label="${t('chart.replay.speedAria')}">${REPLAY_SPEEDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+        <select data-rp="jump" title="${t('bt.skipTip')}" aria-label="${t('bt.skipTip')}"><option value="">${t('bt.skipTo')}</option>${JUMPS.map((u) => `<option value="${u}">${t(`bt.jump.${u}`)}</option>`).join('')}</select>
         <span class="rp-time"></span>
+        <span class="rp-bal" hidden title="${t('bt.balanceTip')}"><b></b><i></i></span>
         <button data-rp="exit" class="rp-exit" title="${t('chart.replay.exitTitle')}">${t('chart.replay.exit')}</button>
+        <div class="rp-prog" hidden title="${t('bt.progressTip')}"><i></i></div>
       </div>
       <div class="cell-tools">
         <button data-cell="max" title="${t('chart.maxTitle')}" aria-label="${t('chart.maxAria')}">${ICON_MAX}</button>
@@ -322,6 +344,9 @@ export class ChartView {
 
     this.drawings = new DrawingLayer({
       formatPrice: (v) => this.formatPrice(v),
+      getQty: () => this.hooks.positionInfo?.(this)?.qty ?? null,
+      getTick: () => 1 / 10 ** (this.meta.precision ?? 2),
+      getInstrument: () => ({ symbol: this.state.symbol, precision: this.meta.precision ?? 2 }),
       onToolChange: (t) => this.hooks.onToolChange?.(this, t),
       onSelect: (d) => this.showDrawBar(d),
       theme: { bg: THEMES[currentTheme].bg, text: THEMES[currentTheme].strong },
@@ -479,6 +504,7 @@ export class ChartView {
     rpBar.addEventListener('click', onReplayClick);
     banner.addEventListener('click', onReplayClick);
     rpBar.querySelector('[data-rp="speed"]').addEventListener('change', (e) => this.setReplaySpeed(Number(e.target.value)));
+    rpBar.querySelector('[data-rp="jump"]').addEventListener('change', (e) => { const u = e.target.value; e.target.value = ''; if (u) this.replayJump(u); });
     for (const el of [rpBar, banner, this.q('.qt')]) el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
     this.q('.qt').addEventListener('click', (e) => {
       const side = e.target.closest('[data-qt]')?.dataset.qt;
@@ -514,7 +540,22 @@ export class ChartView {
       const color = e.target.closest('[data-color]')?.dataset.color;
       if (color) { this.drawings.updateSelected({ color }); return; }
       const act = e.target.closest('[data-db]')?.dataset.db;
-      if (act === 'vis') { const box = bar.querySelector('.db-vis'); box.hidden = !box.hidden; this.syncVisBox(); return; }
+      if (act === 'vis') { const box = bar.querySelector('.db-vis-box'); box.hidden = !box.hidden; bar.querySelector('.db-tpl').hidden = true; this.syncVisBox(); return; }
+      if (act === 'tpl') { const box = bar.querySelector('.db-tpl'); box.hidden = !box.hidden; bar.querySelector('.db-vis-box').hidden = true; this.renderTemplates(); return; }
+      if (act === 'bg') { const d = this.drawings.selected; if (d) this.drawings.updateSelected({ bg: !d.bg }); return; }
+      if (act === 'lock') { const d = this.drawings.selected; if (d) this.drawings.updateSelected({ locked: !d.locked }); return; }
+      if (act === 'order') {
+        const d = this.drawings.selected;
+        if (!d) return;
+        // A position with a level on the wrong side would not be the order it shows: say why instead.
+        if (!levelsValid(d.type, { entry: d.p1.price, target: d.p2.price, stop: d.p3.price })) { this.hooks.onToast?.(t('draw.pos.invalidToast')); return; }
+        this.hooks.onPositionOrder?.(this, d);
+        return;
+      }
+      const rr = e.target.closest('[data-rr]')?.dataset.rr;
+      if (rr) { this.drawings.setSelectedRatio(Number(rr)); atmRatio.set(Number(rr)); return; }
+      const tpl = e.target.closest('[data-tpl-act]');
+      if (tpl) { this.onTemplateAction(tpl.dataset.tplAct, tpl.dataset.name); return; }
       if (e.target.closest('[data-vis-only]')) { this.drawings.setSelectedVis(Object.fromEntries(VIS_GROUPS.map((g) => [g, g === this.drawings.group]))); this.syncVisBox(); return; }
       if (e.target.closest('[data-vis-all]')) { this.drawings.setSelectedVis({}); this.syncVisBox(); return; }
       if (act === 'delete') this.drawings.deleteSelected();
@@ -523,15 +564,39 @@ export class ChartView {
         if (d) this.hooks.onCreateAlert?.(this, d.p1.price);
       }
     });
-    bar.querySelector('.db-text').addEventListener('input', (e) => this.drawings.updateSelected({ text: e.target.value }));
-    bar.querySelector('.db-vis').addEventListener('change', (e) => {
+    const text = bar.querySelector('.db-text');
+    text.addEventListener('input', (e) => { this.drawings.updateSelected({ text: e.target.value }); autoGrow(text); });
+    bar.querySelectorAll('[data-st]').forEach((sel) => sel.addEventListener('change', () => {
+      const key = sel.dataset.st;
+      this.drawings.updateSelected({ [key]: key === 'dash' ? sel.value : Number(sel.value) });
+    }));
+    // The distance unit is one preference for every position on every chart.
+    const unitSel = bar.querySelector('[data-unit]');
+    unitSel.value = posUnit.get();
+    unitSel.addEventListener('change', () => { posUnit.set(unitSel.value); window.dispatchEvent(new Event('wickline:posunit')); });
+    window.addEventListener('wickline:posunit', () => { unitSel.value = posUnit.get(); this.drawings._request?.(); });
+    const rrIn = bar.querySelector('.db-rr-in');
+    rrIn.addEventListener('change', () => { const r = Number(rrIn.value); if (r > 0) { this.drawings.setSelectedRatio(r); atmRatio.set(r); } });
+    bar.querySelector('.db-tpl').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = e.target.querySelector('input[name="tpl"]');
+      this.onTemplateAction('save', input?.value);
+    });
+    bar.querySelector('.db-tpl').addEventListener('change', (e) => {
+      if (e.target.matches('[data-tpl-default]')) this.onTemplateAction(e.target.checked ? 'default' : 'nodefault', e.target.dataset.name);
+    });
+    bar.querySelector('.db-vis-box').addEventListener('change', (e) => {
       if (e.target.matches('[data-vis-default]')) { newDrawingVis.set(e.target.checked ? 'current' : 'all'); return; }
       const vis = {};
       bar.querySelectorAll('[data-vis]').forEach((c) => { vis[c.dataset.vis] = c.checked; });
       this.drawings.setSelectedVis(vis);
       this.syncVisBox();
     });
-    bar.addEventListener('keydown', (e) => e.stopPropagation());
+    bar.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      // Escape while editing: stop editing and deselect, like Escape on the chart.
+      if (e.key === 'Escape') { e.preventDefault(); e.target.blur?.(); this.drawings.select(null); }
+    });
   }
 
   /** Casillas de visibilidad del dibujo seleccionado. */
@@ -544,17 +609,77 @@ export class ChartView {
     bar.querySelector('.db-vis-btn').classList.toggle('on', partial);
   }
 
+  /** Templates popover: apply, save the selected drawing's style, choose the default for new ones. */
+  renderTemplates() {
+    const d = this.drawings.selected;
+    const box = this.q('.db-tpl');
+    if (!d) { box.hidden = true; return; }
+    const list = templates.list(d.type);
+    const def = templates.defaultName(d.type);
+    box.innerHTML = `<div class="menu-title">${esc(t('draw.tpl.for', { tool: TOOLS[d.type].label }))}</div>
+      ${list.map((x) => `<div class="db-tpl-row">
+        <button type="button" class="layout-opt" data-tpl-act="apply" data-name="${esc(x.name)}"><i class="db-swatch" style="--c:${esc(x.style.color || d.color)}"></i>${esc(x.name)}</button>
+        <label class="db-tpl-def" title="${esc(t('draw.tpl.defaultTip'))}"><input type="checkbox" data-tpl-default data-name="${esc(x.name)}"${x.name === def ? ' checked' : ''}> ${esc(t('draw.tpl.default'))}</label>
+        <button type="button" class="db-tpl-del" data-tpl-act="remove" data-name="${esc(x.name)}" title="${esc(t('common.delete'))}" aria-label="${esc(t('common.delete'))}">×</button>
+      </div>`).join('') || `<div class="muted db-tpl-empty">${esc(t('draw.tpl.none'))}</div>`}
+      <div class="menu-sep"></div>
+      <form class="db-tpl-save"><input name="tpl" class="field" maxlength="40" placeholder="${esc(t('draw.tpl.namePh'))}" aria-label="${esc(t('draw.tpl.namePh'))}"><button type="submit" class="btn-primary">${esc(t('draw.tpl.save'))}</button></form>`;
+  }
+
+  onTemplateAction(act, name) {
+    const d = this.drawings.selected;
+    if (!d) return;
+    if (act === 'apply') { this.drawings.applyStyle(templates.get(d.type, name)); this.q('.db-tpl').hidden = true; return; }
+    if (act === 'save') {
+      const n = templates.save(d.type, name, styleOf(d));
+      if (n) this.hooks.onToast?.(t('draw.tpl.saved', { name: n }));
+    }
+    if (act === 'remove') templates.remove(d.type, name);
+    if (act === 'default') templates.setDefault(d.type, name);
+    if (act === 'nodefault') templates.setDefault(d.type, null);
+    this.renderTemplates();
+  }
+
   showDrawBar(d) {
     const bar = this.q('.draw-bar');
     bar.hidden = !d;
-    if (!d) { bar.querySelector('.db-vis').hidden = true; return; }
+    if (!d) { bar.querySelectorAll('.db-vis').forEach((b) => { b.hidden = true; }); return; }
     this.syncVisBox();
+    if (!bar.querySelector('.db-tpl').hidden) this.renderTemplates();
+    const fixedColors = ['fib', 'long', 'short', 'measure'].includes(d.type);
+    const isText = TEXT_TOOLS.has(d.type);
+    const isPos = d.type === 'long' || d.type === 'short';
     bar.querySelectorAll('[data-color]').forEach((b) => b.classList.toggle('on', b.dataset.color === d.color));
+    bar.querySelector('.db-colors').hidden = fixedColors;
+    const show = (sel, on) => { bar.querySelector(sel).hidden = !on; };
+    show('[data-st="width"]', !fixedColors && !['text', 'note'].includes(d.type));
+    show('[data-st="dash"]', !fixedColors && !['text', 'note'].includes(d.type));
+    show('[data-st="textSize"]', isText);
+    show('[data-db="bg"]', d.type === 'text' || d.type === 'note');
+    bar.querySelector('[data-st="width"]').value = String(d.width ?? (['rect', 'pricelevel', 'pricenote', 'gann'].includes(d.type) ? 1 : 2));
+    bar.querySelector('[data-st="dash"]').value = d.dash || (d.type === 'pricelevel' ? 'dashed' : 'solid');
+    bar.querySelector('[data-st="textSize"]').value = String(d.textSize ?? (d.type === 'text' ? 14 : d.type === 'pricelevel' ? 11 : 13));
+    const bg = bar.querySelector('[data-db="bg"]');
+    bg.classList.toggle('on', d.type === 'note' ? d.bg !== false : !!d.bg);
+    bg.setAttribute('aria-pressed', String(bg.classList.contains('on')));
     const text = bar.querySelector('.db-text');
-    text.hidden = d.type !== 'text';
-    if (d.type === 'text' && document.activeElement !== text) text.value = d.text || '';
-    bar.querySelector('[data-db="alert"]').hidden = !(d.type === 'hline' || d.type === 'hray');
-    bar.querySelector('.db-colors').hidden = ['fib', 'long', 'short', 'measure'].includes(d.type);
+    text.hidden = !isText;
+    if (isText && document.activeElement !== text) { text.value = d.text || ''; autoGrow(text); }
+    const rr = bar.querySelector('.db-rr');
+    rr.hidden = !isPos;
+    if (isPos) {
+      const r = Math.round(ratioOf(d) * 100) / 100;
+      rr.querySelectorAll('[data-rr]').forEach((b) => b.classList.toggle('on', Math.abs(Number(b.dataset.rr) - r) < 0.01));
+      if (document.activeElement !== rr.querySelector('.db-rr-in')) rr.querySelector('.db-rr-in').value = r || '';
+      const ok = levelsValid(d.type, { entry: d.p1.price, target: d.p2.price, stop: d.p3.price });
+      const order = rr.querySelector('[data-db="order"]');
+      order.setAttribute('aria-disabled', String(!ok)); // stays clickable, so the click can say why it does nothing
+      order.title = ok ? t('draw.order.tip') : t('draw.pos.invalidToast');
+    }
+    const lock = bar.querySelector('[data-db="lock"]');
+    lock.classList.toggle('on', !!d.locked);
+    lock.setAttribute('aria-pressed', String(!!d.locked));
+    bar.querySelector('[data-db="alert"]').hidden = !(d.type === 'hline' || d.type === 'hray' || d.type === 'pricelevel');
   }
 
   // --- main series -------------------------------------------------------------
@@ -994,6 +1119,15 @@ export class ChartView {
   }
 
   setTool(tool) { this.drawings.setTool(tool); }
+  /** Enter / double-click: finish a path being drawn. */
+  finishDrawing() { return this.drawings.finish(); }
+  /** Toolbar toggles that apply to every chart: magnet, lock all, hide all. */
+  setDrawingOptions({ magnet = 'off', lockAll = false, hideAll = false } = {}) {
+    this.drawings.setMagnet(magnet);
+    this.drawings.setLockAll(lockAll);
+    this.drawings.setHideAll(hideAll);
+    this.showDrawBar(this.drawings.selected);
+  }
   cancelDrawing() { return this.drawings.cancel(); }
   deleteSelectedDrawing() { return this.drawings.deleteSelected(); }
   clearDrawings() { this.drawings.clearAll(); }
@@ -1071,6 +1205,20 @@ export class ChartView {
       priceRange: { minValue: Math.min(res.priceRange.minValue, p), maxValue: Math.max(res.priceRange.maxValue, p) },
     };
   };
+
+  /** The chart as an image, labeled with ticker, timeframe and exchange (screenshot, Post on X). */
+  snapshotCanvas() {
+    const canvas = this.chart.takeScreenshot(true);
+    const ctx = canvas.getContext('2d');
+    const scale = canvas.width / this.chartEl.clientWidth;
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.font = '600 14px -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.fillStyle = THEMES[currentTheme].strong;
+    ctx.fillText(`${this.ticker} · ${this.tf.label} · ${this.meta.exchange || ''}`, 12, 22);
+    ctx.restore();
+    return canvas;
+  }
 
   screenshot() {
     const canvas = this.chart.takeScreenshot(true);
@@ -1228,6 +1376,12 @@ export class ChartView {
         // Replaying: fetch older candles until the replay's date is covered (a lower timeframe
         // starts with less history), then continue at that moment.
         const tz = this.meta.tzOffset || 0;
+        if (f.loadAround && bars[0].time - tz + tf.sec > this.replay.clock) {
+          // Straight to the replay's date instead of paging back from today.
+          const around = await f.loadAround(this.replay.clock).catch(() => []);
+          if (gen !== this.loadGen) { f.close(); return; }
+          if (around.length) bars = around;
+        }
         for (let k = 0; k < 25 && f.canLoadMore && bars[0].time - tz + tf.sec > this.replay.clock; k++) {
           const older = await f.loadOlder(bars[0].time).catch(() => []);
           if (gen !== this.loadGen) { f.close(); return; }
@@ -1558,6 +1712,7 @@ export class ChartView {
     this.renderAll(false);
     this.chart.timeScale().setVisibleLogicalRange({ from: i - width * 0.8, to: i + width * 0.2 });
     this.replay.clock = this.replayClock();
+    this.replay.startClock = this.replay.clock;
     this.q('.replay-bar').hidden = false;
     this.q('[data-rp="speed"]').value = String(speed);
     this.syncReplayBar();
@@ -1569,7 +1724,14 @@ export class ChartView {
   replayStep() {
     const r = this.replay;
     if (!r || this.replayPick || !this.feed) return false;
+    if (r.end != null && r.clock >= r.end) {
+      this.pauseReplay();
+      this.hooks.onReplay?.(this, 'notice', t('chart.replay.sessionEnd'));
+      return false;
+    }
+    this.loadReplayAhead();
     if (r.idx >= r.all.length - 1) {
+      if (r.loadingNewer) return true; // the next candles are on their way: keep playing
       this.pauseReplay();
       this.hooks.onReplay?.(this, 'end');
       return false;
@@ -1582,6 +1744,41 @@ export class ChartView {
     this.syncReplayBar();
     this.hooks.onReplay?.(this, 'bar', bar);
     return true;
+  }
+
+  /**
+   * Plays on up to the next hour, day or week boundary (UTC), pausing first. While the feed is
+   * loading the next stretch of candles it waits for them; the panel refreshes once at the end.
+   */
+  async replayJump(unit) {
+    const r = this.replay;
+    if (!r || r.jumping || this.replayPick || !this.feed || !JUMPS.includes(unit)) return;
+    this.pauseReplay();
+    const target = jumpTarget(r.clock, unit);
+    r.batch = true;
+    r.jumping = true;
+    const deadline = Date.now() + 20000;
+    try {
+      while (this.replay === r && r.clock < target && Date.now() < deadline) {
+        const before = r.idx;
+        if (!this.replayStep()) break;
+        if (r.idx !== before) continue;
+        if (!r.loadingNewer) break;
+        await new Promise((res) => setTimeout(res, 30)); // the next candles are on their way
+      }
+    } finally { r.batch = false; r.jumping = false; }
+    if (this.replay === r) this.hooks.onReplay?.(this, 'resume');
+  }
+
+  /** Account chip in the replay bar: equity and open P&L of the practice account. */
+  setReplayChip(equity, pnl, tone) {
+    const el = this.q('.rp-bal');
+    el.hidden = !equity;
+    if (!equity) return;
+    el.querySelector('b').textContent = equity;
+    const i = el.querySelector('i');
+    i.textContent = pnl || '';
+    i.className = tone || '';
   }
 
   toggleReplayPlay() { if (this.replay?.playing) this.pauseReplay(); else this.playReplay(); }
@@ -1626,6 +1823,11 @@ export class ChartView {
       ? `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}${this.tf.daily ? '' : ` ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`}`
       : '';
     bar.querySelector('[data-rp="step"]').disabled = r.idx >= r.all.length - 1;
+    // How far the session has run, when it has an end date.
+    const prog = bar.querySelector('.rp-prog');
+    const span = r.end != null && r.startClock != null ? r.end - r.startClock : 0;
+    prog.hidden = !(span > 0);
+    if (span > 0) prog.firstElementChild.style.width = `${Math.max(0, Math.min(100, ((r.clock - r.startClock) / span) * 100))}%`;
   }
 
   /** Leaves the replay and reloads the live chart. */
@@ -1644,6 +1846,58 @@ export class ChartView {
     this.hooks.onReplay?.(this, 'stop', notice);
   }
 
+  /**
+   * Replay near the end of the loaded candles: fetch the next ones (feeds that can: imported
+   * data, Capital.com), so a replay can run for months or years from its start date.
+   */
+  loadReplayAhead() {
+    const r = this.replay;
+    if (!r || r.loadingNewer || r.noMoreNewer || !this.feed?.loadNewer || r.idx < r.all.length - 80) return;
+    const feed = this.feed;
+    r.loadingNewer = true;
+    feed.loadNewer(r.all.at(-1).time).then((more) => {
+      if (this.replay !== r || this.feed !== feed) return;
+      const last = r.all.at(-1).time;
+      const add = more.filter((b) => b.time > last);
+      if (add.length) r.all.push(...add); else r.noMoreNewer = true;
+    }).catch(() => { r.noMoreNewer = true; }).finally(() => { r.loadingNewer = false; });
+  }
+
+  /**
+   * A backtesting session (the "Create session" dialog): replay this chart from fromUtc, and
+   * stop at toUtc. Loads the bars around the start date first (years back, if the feed has them).
+   * Returns a notice for the person when the data doesn't reach the start date, else null.
+   */
+  async startSessionReplay(fromUtc, toUtc = null) {
+    if (this.replay) { this.bars = this.replay.all.slice(); this.endReplay(); }
+    this.replayPick = false;
+    this.q('.rp-banner').hidden = true;
+    this.q('.rp-pick').hidden = true;
+    const gen = this.loadGen;
+    const f = this.feed;
+    if (!f) return t('chart.err.noData');
+    let notice = null;
+    if (f.loadAround) {
+      const bars = await f.loadAround(fromUtc).catch(() => []);
+      if (gen !== this.loadGen) return null;
+      if (bars.length) { this.bars = bars; this.renderAll(false); }
+    } else {
+      for (let k = 0; k < 25 && f.canLoadMore && this.utcAt(this.bars[0].time) > fromUtc; k++) {
+        if (!(await this.loadOlder())) break;
+        if (gen !== this.loadGen) return null;
+      }
+    }
+    if (!this.bars.length) return t('chart.err.noData');
+    let i = this.indexAtOrBefore(fromUtc + (this.meta.tzOffset || 0));
+    if (i < 0) {
+      i = 0;
+      notice = t('chart.replay.dataStarts', { date: new Date(this.utcAt(this.bars[0].time) * 1000).toISOString().slice(0, 10) });
+    }
+    this.startReplay(i);
+    if (this.replay) { this.replay.end = toUtc; this.syncReplayBar(); }
+    return notice;
+  }
+
   /** New data while replaying (another symbol or timeframe): continue at the same moment. */
   resumeReplayOn(bars) {
     const clock = this.replay.clock;
@@ -1657,6 +1911,7 @@ export class ChartView {
     this.pauseReplay();
     this.replay.all = bars;
     this.replay.idx = i;
+    this.replay.noMoreNewer = false;
     this.bars = bars.slice(0, i + 1);
     this.q('.replay-bar').hidden = false;
     queueMicrotask(() => { if (this.replay) { this.replay.clock = this.replayClock(); this.syncReplayBar(); this.setStatus('replay'); this.hooks.onReplay?.(this, 'resume'); } });

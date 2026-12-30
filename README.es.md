@@ -251,6 +251,42 @@ Los días y las horas siguen la zona horaria elegida en el reloj.
   3. Opcional: marca **Dibujos nuevos: solo en el tipo de temporalidad actual** para que sea el comportamiento por defecto de los dibujos nuevos.
 
 
+### 6.3 Herramientas de dibujo, plantillas y órdenes visuales
+
+| Herramienta u opción | Cómo se usa |
+| --- | --- |
+| **Caja de Gann** (`Alt+G`) | Dos clics. Divisiones 0, 1/4, 1/3, 1/2, 2/3, 3/4 y 1 en precio y tiempo, más las diagonales |
+| **Trayectoria** (`Alt+P`) | Cada clic añade un punto; doble clic, otro clic en el último punto o `Enter` para terminar |
+| **Texto** (`Alt+X`) y **Nota de texto** (`Alt+N`) | Varias líneas, tamaño de texto y fondo. La nota es una caja con una flecha hacia la vela |
+| **Nota de precio** y **Nivel de precio** (`Alt+L`) | Una etiqueta que muestra el precio exacto, con tu propio texto si quieres |
+| **Estilo** | Selecciona un dibujo: color, grosor (1–4 px), línea continua / discontinua / punteada, tamaño del texto |
+| **Plantillas** | Selecciona un dibujo → **Plantillas** → guarda su estilo con un nombre. Marca **Por defecto** para que los dibujos nuevos de esa herramienta empiecen con él |
+| **Imán** (barra izquierda) | Desactivado → suave (se ajusta cerca de la apertura, máximo, mínimo o cierre) → fuerte (siempre se ajusta) |
+| **Bloqueo** | 🔒 en un dibujo lo bloquea; el botón de la barra bloquea todos. Los bloqueados se pueden seleccionar pero no mover |
+| **Ocultar todo** (barra izquierda) | Oculta todos los dibujos sin borrarlos |
+| **Posiciones: beneficio:riesgo (ATM)** | En un dibujo largo/corto: 1:1, 1:1.5, 1:2, 1:3 o tu propio ratio. Se mueve el objetivo, el stop se queda, y las posiciones nuevas empiezan con el último ratio elegido |
+| **Órdenes visuales** | **Orden paper** en un dibujo largo/corto la coloca como orden simulada con su stop y objetivo. Con clic derecho en el gráfico: compra/venta paper limitada o stop en ese precio. Solo simuladas: nunca órdenes reales |
+| **Repetición de alertas** | En el diálogo de alerta: solo una vez, cada vez (como mucho una por minuto) o una vez al día |
+| **Publicar en X** | Clic derecho → **Publicar en X…**: se copia la imagen del gráfico y X se abre con un texto preparado. Tú pegas la imagen y lo publicas |
+
+### 6.4 Sesiones de backtesting y datos históricos (Dukascopy)
+
+**Crear una sesión.** Pulsa **Replay**. El diálogo **Crear sesión** pide:
+- el nombre, el balance ($10K, $50K, $100K, $250K o personalizado) y la estrategia (o una nueva);
+- el activo: datos importados de Dukascopy, o Capital.com;
+- la temporalidad, y la **fecha de inicio** y la **fecha de fin** (calendario).
+
+**Crear sesión** cambia el gráfico, empieza el replay en la fecha de inicio y lo detiene en la de fin. Se cargan más velas a medida que avanza, así que una sesión puede durar meses. **Replay rápido** mantiene la forma anterior: hacer clic en una vela del gráfico.
+
+**¿Por qué importar datos?** Capital.com guarda poco historial en temporalidades pequeñas. Para tener años de datos de 1 a 15 minutos, importa el historial gratuito de Dukascopy:
+1. En dukascopy.com abre **Historical Data Feed** (puede pedir una cuenta gratuita de Dukascopy).
+2. Elige el instrumento: `EUR/USD`, `USA500.IDX/USD` (S&P 500), `USATECH.IDX/USD` (Nasdaq 100), `XAU/USD` (oro). Después elige velas de **1 minuto**, precio **BID** y el rango de fechas. Descarga el CSV, dividiendo por años si el rango es largo. El oro y el EUR/USD llegan hasta 2003; los CFD de índices de EE. UU. empiezan más tarde.
+3. En AlbertosCharts: **Replay → Datos históricos → Importar archivos CSV…** y elige los archivos. El instrumento se detecta por el nombre del archivo, o puedes escribirlo.
+
+Los datos se guardan en este ordenador (`history/` en la carpeta de datos de la app) y funcionan sin conexión en cualquier temporalidad. Las filas planas del fin de semana se omiten. Importar dos veces el mismo archivo no duplica nada. También sirven CSV de MetaTrader, con fechas ISO o con tiempo Unix.
+
+> Dukascopy bloquea las descargas automáticas (ahora ofrece los datos masivos solo mediante un bucket de AWS de pago), así que la app importa los archivos que tú descargas en vez de bajarlos ella.
+
 ---
 
 ## 7. Aceleración por GPU
@@ -380,6 +416,8 @@ public/js/tz.js          Zonas horarias (todas las IANA, desfases con horario de
 public/js/drawings.js    Dibujos, con visibilidad por temporalidad
 test/brokers.test.mjs    Tests de brókers y de seguridad del servidor (APIs simuladas, sin red)
 test/journal.test.mjs    Tests del journal, las estadísticas, las zonas horarias y la visibilidad de dibujos
+test/draw-tools.test.mjs Herramientas de dibujo v2: plantillas, imán, Gann, trayectoria, notas, bloqueo, R:R, órdenes, repetición de alertas
+test/e2e-drawing.mjs     Test de punta a punta de los dibujos en la app real (npm run test:e2e:drawing)
 docs/upstream/           Documentación original de Wickline
 ```
 

@@ -24,6 +24,7 @@ export const SOURCES = {
   YAHOO: { name: 'Yahoo Finance', crypto: false },
   OANDA: { name: 'OANDA CFD', crypto: false, cfd: true },
   CAPITAL: { name: 'Capital.com CFD', crypto: false, cfd: true },
+  LOCAL: { name: 'Imported data', crypto: false, cfd: true, history: true },
 };
 
 export function parseSymbol(full) {
@@ -743,6 +744,25 @@ class BrokerFeed {
     return this.toChart(res.bars).filter((b) => b.time < firstTime);
   }
 
+  /**
+   * Replay starting at a past moment (UTC): the bars around it, without paging back from today
+   * (25 pages of 5m candles only reach ~3 months). Up to ~400 bars after it are included.
+   */
+  async loadAround(utc) {
+    const before = Math.min(Math.floor(Date.now() / 1000), utc + 400 * this.tf.sec);
+    const res = await getJson(this.url(before));
+    this.canLoadMore = res.full;
+    return this.toChart(res.bars);
+  }
+
+  /** Replay moving forward: the bars after the last loaded one (Capital.com only). */
+  async loadNewer(lastChartTime) {
+    if (this.src !== 'CAPITAL') return [];
+    const p = new URLSearchParams({ instrument: this.ticker, tf: this.tf.id, after: String(lastChartTime - this.shift) });
+    const res = await getJson(apiUrl(`${this.cfg.api}/candles?${p}`));
+    return this.toChart(res.bars).filter((b) => b.time > lastChartTime);
+  }
+
   /** Barra de un tick (hora del gráfico): D/W/M según el día del bróker; intradía en rejilla UTC. */
   bucketOf(time) {
     const utc = time - this.shift;
@@ -827,8 +847,78 @@ export async function searchOanda(query, limit = 8) {
   }));
 }
 
+// ---------------------------------------------------------------------------
+// LOCAL: candles imported from CSV files (Dukascopy and others), stored on this computer
+// (lib/history.mjs). History only: no live prices. Made for replay and backtesting.
+// ---------------------------------------------------------------------------
+class LocalFeed {
+  constructor(ticker, tf) {
+    this.ticker = ticker.toUpperCase();
+    this.tf = tf;
+    this.shift = tf.daily ? 0 : localOffset();
+    this.canLoadMore = true;
+    this.closed = false;
+  }
+
+  url(params) {
+    const p = new URLSearchParams({ symbol: this.ticker, tf: this.tf.id, ...params });
+    return apiUrl(`api/history/candles?${p}`);
+  }
+
+  toChart(bars) { return this.shift ? bars.map((b) => ({ ...b, time: b.time + this.shift })) : bars; }
+
+  async loadInitial() {
+    if ((await dataMode()) !== 'server') throw new Error(t('feed.oandaNeedsApp'));
+    const res = await getJson(this.url({ count: 1500 }));
+    this.canLoadMore = res.more.older;
+    this.range = { first: res.meta.first, last: res.meta.last };
+    return { meta: { ...res.meta, tzOffset: this.shift }, bars: this.toChart(res.bars) };
+  }
+
+  async loadOlder(firstTime) {
+    if (!this.canLoadMore) return [];
+    const res = await getJson(this.url({ before: firstTime - this.shift, count: 1500 }));
+    this.canLoadMore = res.more.older;
+    return this.toChart(res.bars).filter((b) => b.time < firstTime);
+  }
+
+  async loadAround(utc) {
+    const res = await getJson(this.url({ around: utc, count: 1500 }));
+    this.canLoadMore = res.more.older;
+    return this.toChart(res.bars);
+  }
+
+  async loadNewer(lastChartTime) {
+    const res = await getJson(this.url({ after: lastChartTime - this.shift, count: 1500 }));
+    return this.toChart(res.bars).filter((b) => b.time > lastChartTime);
+  }
+
+  bucketOf(time) {
+    const utc = time - this.shift;
+    return utcBucket(utc, this.tf) + this.shift;
+  }
+
+  subscribe({ status }) { status('history'); }
+  close() { this.closed = true; }
+}
+
+export const historyDatasets = () => getJson(apiUrl('api/history/list'));
+
+/** Imported datasets in symbol search ("eurusd", "nasdaq", "sp500"…). */
+export async function searchLocal(query) {
+  if (!query.trim() || (await dataMode()) !== 'server') return [];
+  const q = query.toUpperCase().replace(/[\s/_.-]/g, '');
+  const ALIAS = { NASDAQ: 'USATECH', NAS100: 'USATECH', US100: 'USATECH', NDX: 'USATECH', SP500: 'USA500', US500: 'USA500', SPX: 'USA500', GOLD: 'XAU', ORO: 'XAU', DOW: 'USA30', US30: 'USA30', DAX: 'DEU' };
+  const term = Object.entries(ALIAS).find(([k]) => q.startsWith(k))?.[1] || q;
+  const list = await historyDatasets().catch(() => []);
+  const seen = new Set();
+  return list.filter((d) => (d.symbol.includes(term) || d.name.toUpperCase().replace(/[\s/_.()-]/g, '').includes(q)) && !seen.has(d.symbol) && seen.add(d.symbol))
+    .map((d) => ({ full: `LOCAL:${d.symbol}`, ticker: d.symbol, name: `${d.name} · ${t('feed.localRange', { from: new Date(d.first * 1000).getUTCFullYear(), to: new Date(d.last * 1000).getUTCFullYear() })}`, exchange: 'Imported', type: 'Historical data', category: 'cfd', boost: 97 }));
+}
+
 export function createFeed(symbol, tf) {
   const { source, ticker } = parseSymbol(symbol);
+  if (source === 'LOCAL') return new LocalFeed(ticker, tf);
   if (source === 'OANDA' || source === 'CAPITAL') return new BrokerFeed(source, ticker, tf);
   if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceFeed(source, ticker, tf);
   if (source === 'COINBASE') return new CoinbaseFeed(ticker, tf);
@@ -1031,6 +1121,7 @@ export class QuoteStream {
     if (by.COINBASE) this.startCoinbase(by.COINBASE, gen);
     if (by.OANDA) this.startBroker('OANDA', by.OANDA, gen);
     if (by.CAPITAL) this.startBroker('CAPITAL', by.CAPITAL, gen);
+    if (by.LOCAL) this.startLocal(by.LOCAL, gen);
     const yahoo = Object.entries(by).filter(([k]) => !SOURCES[k]?.crypto && !SOURCES[k]?.cfd).flatMap(([, v]) => v);
     if (yahoo.length) this.startYahoo(yahoo, gen);
   }
@@ -1082,6 +1173,17 @@ export class QuoteStream {
       ws.onerror = () => ws.close();
     };
     open();
+  }
+
+  /** Imported data has no live price: the list shows its last close and that day's change. */
+  startLocal(tickers, gen) {
+    for (const tk of tickers) {
+      getJson(apiUrl(`api/history/candles?${new URLSearchParams({ symbol: tk, tf: '1D', count: 2 })}`)).then((res) => {
+        if (gen !== this.gen || !res.bars.length) return;
+        const [a, b] = res.bars.length > 1 ? res.bars.slice(-2) : [null, res.bars[0]];
+        this.onQuote(`LOCAL:${tk}`, { price: b.close, change: a ? ((b.close - a.close) / a.close) * 100 : null, precision: res.meta.precision, name: res.meta.name });
+      }).catch(() => {});
+    }
   }
 
   startBroker(src, tickers, gen) {

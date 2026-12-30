@@ -251,6 +251,42 @@ Days and hours follow the time zone chosen on the clock.
   3. Optional: tick **New drawings: only on the current kind of timeframe** to make that the default for new drawings.
 
 
+### 6.3 Drawing tools, templates and visual orders
+
+| Tool or option | How to use it |
+| --- | --- |
+| **Gann box** (`Alt+G`) | Two clicks. Divisions 0, 1/4, 1/3, 1/2, 2/3, 3/4, 1 on price and time, plus the diagonals |
+| **Path** (`Alt+P`) | Click to add points; double-click, click the last point again or press `Enter` to finish |
+| **Text** (`Alt+X`) and **Text note** (`Alt+N`) | Several lines, text size and background. A note is a box with an arrow to the candle |
+| **Price note** and **Price level** (`Alt+L`) | A label that shows the exact price, with your own text if you want |
+| **Style** | Select a drawing: color, line width (1–4 px), solid / dashed / dotted, text size |
+| **Templates** | Select a drawing → **Templates** → save its style with a name. Tick **Default** so new drawings of that tool start with it |
+| **Magnet** (left toolbar) | Off → weak (snaps near the open, high, low or close) → strong (always snaps) |
+| **Lock** | 🔒 on a drawing locks it; the toolbar button locks them all. Locked drawings can be selected but not moved |
+| **Hide all** (left toolbar) | Hides every drawing without deleting it |
+| **Positions: risk:reward (ATM)** | On a long/short drawing: 1:1, 1:1.5, 1:2, 1:3 or your own ratio. The target moves, the stop stays, and new positions start with the last ratio you chose |
+| **Visual orders** | **Paper order** on a long/short drawing places it as a simulated order with its stop and target. Right-click the chart for a paper buy/sell limit or stop at that price. Simulated only: never real orders |
+| **Alert repeat** | In the alert dialog: only once, every time (at most once a minute), or once a day |
+| **Post on X** | Right-click → **Post on X…**: the chart image is copied and X opens with a prepared text. You paste the image and post it yourself |
+
+### 6.4 Backtesting sessions and historical data (Dukascopy)
+
+**Create a session.** Press **Replay**. The **Create a session** dialog asks for:
+- a name, the balance ($10K, $50K, $100K, $250K or custom) and the strategy (or a new one);
+- the asset: imported Dukascopy data, or Capital.com;
+- the timeframe, and a **start date** and **end date** (calendar).
+
+**Create session** switches the chart, starts the replay at the start date and stops it at the end date. More candles load as it plays, so a session can run for months. **Quick replay** keeps the old way: click a candle on the chart.
+
+**Why import data?** Capital.com keeps only limited history on small timeframes. For years of 1- to 15-minute data, import Dukascopy's free history:
+1. On dukascopy.com open **Historical Data Feed** (a free Dukascopy account may be required).
+2. Pick the instrument: `EUR/USD`, `USA500.IDX/USD` (S&P 500), `USATECH.IDX/USD` (Nasdaq 100), `XAU/USD` (gold). Then choose **1 minute** candles, **BID**, and the date range. Download the CSV, splitting by year for long ranges. Gold and EUR/USD go back to 2003; the US index CFDs start later.
+3. In AlbertosCharts: **Replay → Historical data → Import CSV files…** and pick the files. The instrument is detected from the file name, or you can type it.
+
+The data is stored on this computer (`history/` in the app's data folder) and works offline at any timeframe. Weekend flat rows are skipped. Importing the same file twice doesn't duplicate anything. MetaTrader, ISO-date and Unix-time CSVs work too.
+
+> Dukascopy blocks automated downloads (they now offer bulk data only through a paid AWS bucket), so the app imports the files you download instead of fetching them.
+
 ---
 
 ## 7. GPU acceleration
@@ -380,6 +416,8 @@ public/js/tz.js          Time zones (all IANA zones, offsets with DST)
 public/js/drawings.js    Drawings, with per-timeframe visibility
 test/brokers.test.mjs    Broker and server-security tests (mocked APIs, no network)
 test/journal.test.mjs    Journal, statistics, time zones and drawing visibility tests
+test/draw-tools.test.mjs Drawing tools v2: templates, magnet, Gann, path, notes, lock, R:R, orders, alert repeat
+test/e2e-drawing.mjs     End-to-end drawing test in the real app (npm run test:e2e:drawing)
 docs/upstream/           The original Wickline documentation
 ```
 

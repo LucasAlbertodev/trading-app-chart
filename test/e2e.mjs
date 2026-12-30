@@ -493,8 +493,11 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20; i++) { await wait(500); if (await run(`(() => { const v = window.__wickline.views()[0]; return v.state.symbol === 'BINANCE:BTCUSDT' && !!v.feed && v.bars.length > 100; })()`)) break; }
     const activeChart = `window.__wickline.views().find((x) => x.el.classList.contains('active')) || window.__wickline.views()[0]`;
     await run(`document.querySelector('#rp-btn').click()`);
+    await wait(500);
+    check('Replay opens "Create a session"', await run(`!!document.querySelector('.sd-modal:not([hidden]) .sd-form')`));
+    await run(`document.querySelector('.sd-modal:not([hidden]) .sd-quick').click()`); // "Quick replay"
     await wait(300);
-    check('Replay asks where to start', await run(`!(${activeChart}).q('.rp-banner').hidden`));
+    check('…and "Quick replay" asks where to start', await run(`!(${activeChart}).q('.rp-banner').hidden`));
     await run(`(${activeChart}).q('[data-rp="random"]').click()`);
     await wait(600);
     const rp = await run(`(() => { const v = ${activeChart}; return v.replay && { n: v.bars.length, all: v.replay.all.length, status: document.querySelector('#status-text').textContent, title: document.title }; })()`);
