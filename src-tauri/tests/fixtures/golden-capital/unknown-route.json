@@ -1,0 +1,13 @@
+{
+ "url": "/api/capital/orders",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 404,
+ "body": {
+  "error": "Not found"
+ }
+}

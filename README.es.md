@@ -90,9 +90,33 @@ Referencia completa de las funciones heredadas (atajos, API de scripts, backtest
 
 4. La app abre un gráfico de US100. Hasta que conectes Capital.com ([sección 5](#5-conectar-capitalcom-cfd-en-tiempo-real)), ese gráfico muestra un aviso pidiendo tus credenciales. Los símbolos sin clave, como `NQ=F` o `^GSPC`, funcionan desde el primer momento.
 
-### Windows y Linux
+### Windows (versión Rust / Tauri)
 
-Compila con `npm run dist:win` o `npm run dist:linux` ([sección 4](#4-compilar-desde-el-código)). En Windows, si aparece SmartScreen, pulsa **Más información → Ejecutar de todas formas**.
+Hay una versión para Windows con el backend escrito en Rust (sin Node dentro) en [`src-tauri/`](src-tauri). Muestra la misma interfaz en WebView2 (el motor de navegador que ya trae Windows) y se instala solo para tu usuario, sin permisos de administrador.
+
+**Instalar**
+
+1. Consigue `AlbertosCharts-Windows-<versión>-setup.exe`: abre la ejecución del workflow **Windows (Tauri)** en **Actions** de GitHub y descarga el artefacto con ese nombre, o compílalo tú (abajo).
+2. Ejecútalo. El instalador no está firmado, así que SmartScreen avisa la primera vez: pulsa **Más información → Ejecutar de todas formas**.
+3. Tus datos están en `%APPDATA%\AlbertosCharts\` (los dibujos y operaciones quedan en el almacenamiento del navegador de la propia app). Las credenciales de Capital.com van al **Administrador de credenciales de Windows** con el nombre `AlbertosCharts`, nunca a un archivo.
+
+**Compilarlo tú** (en Windows, con [Rust](https://rustup.rs) y Node.js instalados):
+
+```bash
+cd src-tauri
+cargo test
+npx @tauri-apps/cli@2 build --bundles nsis
+```
+
+El instalador queda en `src-tauri/target/release/bundle/nsis/`.
+
+**Qué funciona en esta versión:** gráficos y precios en vivo de Yahoo, Capital.com (demo y real), importación de histórico Dukascopy/CSV, journal de backtesting (con copia de seguridad automática), proxy de red y backend de GPU (Direct3D 11, Vulkan, OpenGL o desactivada; se aplica al reiniciar).
+
+**Todavía no** (previsto como segunda fase, SPEC 04): screener, mapa de calor, opciones, noticias, calendario económico, scripts de la comunidad y OANDA. Esas pantallas no cargan sus datos en esta versión. Límites conocidos: el proxy se aplica a las peticiones HTTP pero aún no a los WebSockets de precios en vivo, y el panel de GPU muestra el backend elegido sin el nombre del renderizador.
+
+### Windows (Electron) y Linux
+
+La versión completa en Electron: `npm run dist:win` o `npm run dist:linux` ([sección 4](#4-compilar-desde-el-código)). En Windows, si aparece SmartScreen, pulsa **Más información → Ejecutar de todas formas**.
 
 ---
 

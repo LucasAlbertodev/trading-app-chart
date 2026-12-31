@@ -1,0 +1,291 @@
+{
+ "typed": [
+  {
+   "text": "127.0.0.1:7890",
+   "url": "http://127.0.0.1:7890",
+   "auth": false
+  },
+  {
+   "text": " 127.0.0.1:7890 ",
+   "url": "http://127.0.0.1:7890",
+   "auth": false
+  },
+  {
+   "text": "localhost:8080",
+   "url": "http://localhost:8080",
+   "auth": false
+  },
+  {
+   "text": "http://localhost:8080/",
+   "url": "http://localhost:8080",
+   "auth": false
+  },
+  {
+   "text": "https://p.example.com:443",
+   "url": "https://p.example.com:443",
+   "auth": false
+  },
+  {
+   "text": "http://p.example.com:80",
+   "url": "http://p.example.com:80",
+   "auth": false
+  },
+  {
+   "text": "proxy.example.com:80",
+   "url": "http://proxy.example.com:80",
+   "auth": false
+  },
+  {
+   "text": "socks5://127.0.0.1:1080",
+   "url": "socks5://127.0.0.1:1080",
+   "auth": false
+  },
+  {
+   "text": "SOCKS5://127.0.0.1:1080",
+   "url": "socks5://127.0.0.1:1080",
+   "auth": false
+  },
+  {
+   "text": "socks://127.0.0.1:1080",
+   "url": "socks5://127.0.0.1:1080",
+   "auth": false
+  },
+  {
+   "text": "socks5h://h.example:1080",
+   "url": "socks5://h.example:1080",
+   "auth": false
+  },
+  {
+   "text": "http://[::1]:3128",
+   "url": "http://[::1]:3128",
+   "auth": false
+  },
+  {
+   "text": "http://me:secret@proxy.example.com:8080",
+   "url": "http://me:secret@proxy.example.com:8080",
+   "auth": true
+  },
+  {
+   "text": "me@proxy.example.com:8080",
+   "url": "http://me@proxy.example.com:8080",
+   "auth": true
+  },
+  {
+   "text": "user:p%40ss@10.0.0.1:3128",
+   "url": "http://user:p%40ss@10.0.0.1:3128",
+   "auth": true
+  },
+  {
+   "text": "",
+   "error": "Enter the proxy as host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "   ",
+   "error": "Enter the proxy as host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "ftp://x:1",
+   "error": "Unsupported proxy type \"ftp\". Use http://, https:// or socks5://."
+  },
+  {
+   "text": "HTTPS://X.COM:9",
+   "url": "https://x.com:9",
+   "auth": false
+  },
+  {
+   "text": "127.0.0.1",
+   "error": "Add the proxy's port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "127.0.0.1:0",
+   "error": "Add the proxy's port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "127.0.0.1:65535",
+   "url": "http://127.0.0.1:65535",
+   "auth": false
+  },
+  {
+   "text": "127.0.0.1:65536",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "127.0.0.1:70000",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "127.0.0.1:80/path",
+   "error": "Enter only the proxy's host and port, no path."
+  },
+  {
+   "text": "127.0.0.1:80/?q=1",
+   "error": "Enter only the proxy's host and port, no path."
+  },
+  {
+   "text": "127.0.0.1:80#frag",
+   "error": "Enter only the proxy's host and port, no path."
+  },
+  {
+   "text": "a;b:80",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "a,b:80",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "a=b:80",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "not a host:12",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "http://:80",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "http://",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": ":8080",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "host_name.example:1",
+   "url": "http://host_name.example:1",
+   "auth": false
+  },
+  {
+   "text": "EXAMPLE.com:8080",
+   "url": "http://example.com:8080",
+   "auth": false
+  },
+  {
+   "text": "a b:80",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "socks5://127.0.0.1",
+   "error": "Add the proxy's port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "text": "http://1.2.3.4:5/",
+   "url": "http://1.2.3.4:5",
+   "auth": false
+  },
+  {
+   "text": "http://proxy:8080//",
+   "error": "Enter only the proxy's host and port, no path."
+  },
+  {
+   "text": "[::1]:8080",
+   "url": "http://[::1]:8080",
+   "auth": false
+  },
+  {
+   "text": "http://[fe80::1]:1",
+   "url": "http://[fe80::1]:1",
+   "auth": false
+  },
+  {
+   "text": "a.b.c.d.e:1234",
+   "url": "http://a.b.c.d.e:1234",
+   "auth": false
+  },
+  {
+   "text": "ünï.example:80",
+   "url": "http://xn--n-nga1b.example:80",
+   "auth": false
+  },
+  {
+   "text": "localhost:99999999999",
+   "error": "That isn't a proxy address. Use host:port, e.g. 127.0.0.1:7890."
+  }
+ ],
+ "settings": [
+  {
+   "input": null,
+   "mode": "system",
+   "server": ""
+  },
+  {
+   "input": null,
+   "mode": "system",
+   "server": ""
+  },
+  {
+   "input": {},
+   "mode": "system",
+   "server": ""
+  },
+  {
+   "input": {
+    "mode": "bogus",
+    "server": 5
+   },
+   "mode": "system",
+   "server": ""
+  },
+  {
+   "input": {
+    "mode": "off",
+    "server": " 127.0.0.1:7890 "
+   },
+   "mode": "off",
+   "server": "127.0.0.1:7890"
+  },
+  {
+   "input": {
+    "mode": "manual",
+    "server": "127.0.0.1:7890"
+   },
+   "mode": "manual",
+   "server": "127.0.0.1:7890"
+  },
+  {
+   "input": {
+    "mode": "manual",
+    "server": ""
+   },
+   "mode": "manual",
+   "server": "",
+   "error": "Enter the proxy as host:port, e.g. 127.0.0.1:7890."
+  },
+  {
+   "input": {
+    "mode": "manual",
+    "server": "me:secret@h:1"
+   },
+   "mode": "manual",
+   "server": "me:secret@h:1",
+   "error": "Proxies that need a password aren't supported. Use a local proxy app, or \"Use system proxy\"."
+  },
+  {
+   "input": {
+    "mode": "off",
+    "server": "garbage"
+   },
+   "mode": "off",
+   "server": "garbage"
+  },
+  {
+   "input": {
+    "mode": "system",
+    "server": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "mode": "system",
+   "server": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "input": {
+    "mode": "manual",
+    "server": "socks5://h:1"
+   },
+   "mode": "manual",
+   "server": "socks5://h:1"
+  }
+ ]
+}

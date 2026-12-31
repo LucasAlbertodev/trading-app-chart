@@ -1,0 +1,11 @@
+{
+ "url": "/api/capital/quotes?symbols=a%20b,",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 200,
+ "body": []
+}

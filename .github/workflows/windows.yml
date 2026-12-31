@@ -1,0 +1,71 @@
+# Windows version of AlbertosCharts (Tauri + Rust backend, see specs/03-windows-tauri-core.md).
+# Runs the Rust tests on a Windows runner and builds the per-user NSIS installer, which is uploaded
+# as a build artifact (AlbertosCharts-Windows-<version>-setup.exe). The installer is not signed:
+# Windows SmartScreen warns on first run.
+name: Windows (Tauri)
+
+on:
+  pull_request:
+    paths: ['src-tauri/**', 'public/**', '.github/workflows/windows.yml']
+  push:
+    branches: [main]
+    paths: ['src-tauri/**', 'public/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Rust tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # The bridge script test runs the page's bridge against a fake Tauri, with Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Includes the Credential Manager round trip, which only runs on Windows.
+      - name: cargo test
+        run: cargo test --locked
+
+  installer:
+    name: NSIS installer
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The Tauri CLI only builds the installer; the app itself has no Node in it.
+      - name: Build the installer
+        working-directory: src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - name: Name the installer
+        id: name
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $built = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe'
+          if ($built.Count -ne 1) { throw "Expected one installer, found $($built.Count)" }
+          $final = "AlbertosCharts-Windows-$version-setup.exe"
+          Move-Item $built[0].FullName $final
+          "file=$final" >> $env:GITHUB_OUTPUT
+          "$final is $([math]::Round((Get-Item $final).Length / 1MB, 1)) MB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.file }}
+          path: ${{ steps.name.outputs.file }}
+          if-no-files-found: error

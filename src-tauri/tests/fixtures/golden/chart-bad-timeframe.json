@@ -1,0 +1,7 @@
+{
+ "url": "/api/yahoo/chart?symbol=AAPL&tf=zzz",
+ "status": 400,
+ "body": {
+  "error": "Unsupported timeframe zzz"
+ }
+}

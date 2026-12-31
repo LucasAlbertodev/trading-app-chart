@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gpu-set"
+description = "Enables the gpu_set command without any pre-configured scope."
+commands.allow = ["gpu_set"]
+
+[[permission]]
+identifier = "deny-gpu-set"
+description = "Denies the gpu_set command without any pre-configured scope."
+commands.deny = ["gpu_set"]

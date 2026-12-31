@@ -1,0 +1,16 @@
+{
+ "url": "/api/capital/status",
+ "config": {
+  "apiKey": "other",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 200,
+ "body": {
+  "configured": true,
+  "ok": false,
+  "env": "demo",
+  "error": "La API key no es válida (¿es de la cuenta demo o de la real?)."
+ }
+}

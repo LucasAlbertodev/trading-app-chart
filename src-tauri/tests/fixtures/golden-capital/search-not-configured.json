@@ -1,0 +1,13 @@
+{
+ "url": "/api/capital/search?q=nasdaq",
+ "config": {
+  "apiKey": "",
+  "identifier": "",
+  "password": "",
+  "env": "demo"
+ },
+ "status": 401,
+ "body": {
+  "error": "Capital.com no está configurado: añade email, API key y contraseña en ⚙ Fuentes de datos."
+ }
+}

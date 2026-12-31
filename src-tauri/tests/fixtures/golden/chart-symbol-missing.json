@@ -1,0 +1,7 @@
+{
+ "url": "/api/yahoo/chart?tf=1D",
+ "status": 400,
+ "body": {
+  "error": "symbol required"
+ }
+}

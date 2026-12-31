@@ -1,0 +1,36 @@
+{
+ "url": "/api/capital/quotes?symbols=US100,BTCUSD,GBPUSD",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 200,
+ "body": [
+  {
+   "symbol": "US100",
+   "price": 21034.5,
+   "change": 0.42,
+   "prevClose": 20946.524596693886,
+   "precision": 1,
+   "name": "US Tech 100"
+  },
+  {
+   "symbol": "BTCUSD",
+   "price": 49098.9,
+   "change": -2.5,
+   "prevClose": 50357.846153846156,
+   "precision": 1,
+   "name": "Bitcoin"
+  },
+  {
+   "symbol": "GBPUSD",
+   "price": 1.26512,
+   "change": 0,
+   "prevClose": 1.26512,
+   "precision": 5,
+   "name": "GBP/USD"
+  }
+ ]
+}

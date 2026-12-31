@@ -90,9 +90,33 @@ Full reference for the inherited features (shortcuts, scripting API, backtesting
 
 4. The app opens on a US100 chart. Until you connect Capital.com ([section 5](#5-connect-capitalcom-real-time-cfds)), that chart shows a message asking for your credentials. Keyless symbols such as `NQ=F` or `^GSPC` work right away.
 
-### Windows and Linux
+### Windows (Rust / Tauri version)
 
-Build with `npm run dist:win` or `npm run dist:linux` ([section 4](#4-build-from-source)). On Windows, if SmartScreen warns you, click **More info → Run anyway**.
+A Windows version with a backend written in Rust (no Node inside) lives in [`src-tauri/`](src-tauri). It shows the same interface in WebView2 (the browser engine Windows already includes) and installs for your user only, with no admin rights.
+
+**Install**
+
+1. Get `AlbertosCharts-Windows-<version>-setup.exe`: open the **Windows (Tauri)** workflow run on GitHub **Actions** and download the artifact of the same name, or build it yourself (below).
+2. Run it. The installer is not signed, so SmartScreen warns on first run: click **More info → Run anyway**.
+3. Your data is kept in `%APPDATA%\AlbertosCharts\` (drawings and trades stay in the app's own browser storage). Capital.com credentials go to the **Windows Credential Manager** under the name `AlbertosCharts`, never to a file.
+
+**Build it yourself** (on Windows, with [Rust](https://rustup.rs) and Node.js installed):
+
+```bash
+cd src-tauri
+cargo test
+npx @tauri-apps/cli@2 build --bundles nsis
+```
+
+The installer ends up in `src-tauri/target/release/bundle/nsis/`.
+
+**What works in this version:** charts and live prices from Yahoo, Capital.com (demo and live), Dukascopy/CSV history import, backtesting journal (with automatic backup), network proxy and GPU backend (Direct3D 11, Vulkan, OpenGL or off; applied at the next start).
+
+**Not yet** (planned as a second step, SPEC 04): screener, heatmap, options, news, economic calendar, community scripts and OANDA. Those screens fail to load their data in this version. Known limits: the proxy applies to HTTP requests but not yet to the live-price WebSockets, and the GPU panel shows the chosen backend without the renderer name.
+
+### Windows (Electron) and Linux
+
+The full-featured Electron build: `npm run dist:win` or `npm run dist:linux` ([section 4](#4-build-from-source)). On Windows, if SmartScreen warns you, click **More info → Run anyway**.
 
 ---
 
