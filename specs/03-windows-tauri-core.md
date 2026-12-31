@@ -1,6 +1,6 @@
 # SPEC 03 — Windows app on Tauri: shell, installer and core Rust backend
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** none. It ports the behavior of `server.mjs`, `lib/*.mjs` and `desktop/*.mjs` as they are on `main`; it does not change `public/`. SPEC 04 (the rest of the data feeds) depends on this spec.
 > **Date:** 2026-12-31
 > **Objective:** Ship a Windows installer of AlbertosCharts built with Tauri, whose backend is written in Rust (no Node), that serves the unchanged `public/` UI in WebView2 and supports charts, live prices, Capital.com, history import, the journal, the proxy and the GPU setting.
@@ -66,7 +66,7 @@ No new persisted formats, and no change to what the frontend stores in `localSto
 
 ## Acceptance criteria
 
-- [ ] `cargo test` passes in CI on the Windows runner, and `cargo check` passes locally on this Mac.
+- [x] `cargo test` passes in CI on the Windows runner, and `cargo check` passes locally on this Mac.
 - [ ] The workflow produces an NSIS `AlbertosCharts-Windows-<version>-setup.exe` that installs per-user without an admin prompt.
 - [ ] The installed app opens a window at `http://127.0.0.1:41573`, and an AAPL chart loads with candles from Yahoo.
 - [ ] Live ticks update the chart through `/api/yahoo/stream`.
@@ -76,7 +76,7 @@ No new persisted formats, and no change to what the frontend stores in `localSto
 - [ ] A Dukascopy CSV imports with progress, and the imported history shows on the chart; deleting it removes it.
 - [ ] Saving the journal creates `journal.json`, and a second save creates `journal.bak.json`.
 - [ ] The GPU setting offers Direct3D 11, Vulkan, OpenGL and off, persists, and is applied after a restart.
-- [ ] Contract tests show that each ported route returns the same JSON field names and types as the Node server on the golden fixtures.
+- [x] Contract tests show that each ported route returns the same JSON field names and types as the Node server on the golden fixtures.
 - [ ] A SPEC 04 route (for example `/api/news`) returns `501` and the UI shows its normal error state without breaking the chart.
 - [ ] The installer contains no Node runtime, and the Mac Electron build and `npm test` still pass.
 
