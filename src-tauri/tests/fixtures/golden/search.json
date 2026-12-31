@@ -1,0 +1,20 @@
+{
+ "url": "/api/yahoo/search?q=apple",
+ "status": 200,
+ "body": [
+  {
+   "symbol": "AAPL",
+   "name": "Apple Inc.",
+   "exchange": "NASDAQ",
+   "type": "Equity",
+   "quoteType": "EQUITY"
+  },
+  {
+   "symbol": "APLE",
+   "name": "Apple Hospitality REIT",
+   "exchange": "NYQ",
+   "type": "EQUITY",
+   "quoteType": "EQUITY"
+  }
+ ]
+}

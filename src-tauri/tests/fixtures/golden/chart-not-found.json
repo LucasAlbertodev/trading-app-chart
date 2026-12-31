@@ -1,0 +1,7 @@
+{
+ "url": "/api/yahoo/chart?symbol=NOPE",
+ "status": 404,
+ "body": {
+  "error": "No data found, symbol may be delisted"
+ }
+}

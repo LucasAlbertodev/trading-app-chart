@@ -1,0 +1,5 @@
+{
+ "url": "/api/yahoo/quotes?symbols=AAPL,MSFT,BAD,ZERO",
+ "status": 200,
+ "body": []
+}

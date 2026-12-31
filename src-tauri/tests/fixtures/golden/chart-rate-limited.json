@@ -1,0 +1,7 @@
+{
+ "url": "/api/yahoo/chart?symbol=RATE",
+ "status": 502,
+ "body": {
+  "error": "Too Many Requests"
+ }
+}
