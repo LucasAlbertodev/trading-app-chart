@@ -1,0 +1,134 @@
+[
+ {
+  "source": "csv",
+  "symbol": "BTCUSD",
+  "res": 3600,
+  "name": "Bitcoin (BTC/USD)",
+  "first": 1704153600,
+  "last": 1739853540,
+  "count": 161,
+  "size": 3864,
+  "updated": 1798745816533
+ },
+ {
+  "source": "csv",
+  "symbol": "COPPER",
+  "res": 600,
+  "name": "COPPER",
+  "first": 1707091200,
+  "last": 1707132600,
+  "count": 70,
+  "size": 1680,
+  "updated": 1798745816540
+ },
+ {
+  "source": "csv",
+  "symbol": "EURUSD",
+  "res": 300,
+  "name": "EUR/USD",
+  "first": 1701072000,
+  "last": 1707215100,
+  "count": 1530,
+  "size": 36720,
+  "updated": 1798745816508
+ },
+ {
+  "source": "csv",
+  "symbol": "FLATSKIP",
+  "res": 60,
+  "name": "FLATSKIP",
+  "first": 1704153840,
+  "last": 1704160740,
+  "count": 72,
+  "size": 1728,
+  "updated": 1798745816543
+ },
+ {
+  "source": "csv",
+  "symbol": "FLATTEST",
+  "res": 60,
+  "name": "FLATTEST",
+  "first": 1704153600,
+  "last": 1704160740,
+  "count": 120,
+  "size": 2880,
+  "updated": 1798745816542
+ },
+ {
+  "source": "csv",
+  "symbol": "GBPUSD",
+  "res": 60,
+  "name": "GBP/USD",
+  "first": 1704153600,
+  "last": 1704165540,
+  "count": 200,
+  "size": 4800,
+  "updated": 1798745816513
+ },
+ {
+  "source": "csv",
+  "symbol": "NASDAQ",
+  "res": 300,
+  "name": "NASDAQ",
+  "first": 1704153600,
+  "last": 1704189300,
+  "count": 120,
+  "size": 2880,
+  "updated": 1798745816535
+ },
+ {
+  "source": "csv",
+  "symbol": "NGAS",
+  "res": 60,
+  "name": "NGAS",
+  "first": 1706745600,
+  "last": 1706750940,
+  "count": 90,
+  "size": 2160,
+  "updated": 1798745816538
+ },
+ {
+  "source": "csv",
+  "symbol": "USA500",
+  "res": 900,
+  "name": "USA500",
+  "first": 1704153600,
+  "last": 1704224700,
+  "count": 80,
+  "size": 1920,
+  "updated": 1798745816537
+ },
+ {
+  "source": "csv",
+  "symbol": "USDJPY",
+  "res": 60,
+  "name": "USD/JPY",
+  "first": 1704240000,
+  "last": 1704248940,
+  "count": 150,
+  "size": 3600,
+  "updated": 1798745816515
+ },
+ {
+  "source": "csv",
+  "symbol": "XAGUSD",
+  "res": 900,
+  "name": "Silver (XAG/USD)",
+  "first": 1711828800,
+  "last": 1711925100,
+  "count": 36,
+  "size": 864,
+  "updated": 1798745816529
+ },
+ {
+  "source": "csv",
+  "symbol": "XAUUSD",
+  "res": 3600,
+  "name": "Gold (XAU/USD)",
+  "first": 1704153600,
+  "last": 1704582000,
+  "count": 120,
+  "size": 2880,
+  "updated": 1798745816510
+ }
+]

@@ -1,0 +1,233 @@
+[
+ {
+  "file": "EURUSD_Candlestick_5_M_BID_27.11.2023-05.02.2024.csv",
+  "opts": {},
+  "result": {
+   "symbol": "EURUSD",
+   "res": 300,
+   "added": 1500,
+   "skipped": 600,
+   "first": 1701072000,
+   "last": 1706869500,
+   "months": 4,
+   "zone": null
+  }
+ },
+ {
+  "file": "EURUSD_part2.csv",
+  "opts": {
+   "symbol": "eurusd"
+  },
+  "result": {
+   "symbol": "EURUSD",
+   "res": 300,
+   "added": 60,
+   "skipped": 0,
+   "first": 1701072000,
+   "last": 1707215100,
+   "months": 2,
+   "zone": null
+  }
+ },
+ {
+  "file": "XAUUSD_Candlestick_1_Hour_BID.csv",
+  "opts": {},
+  "result": {
+   "symbol": "XAUUSD",
+   "res": 3600,
+   "added": 120,
+   "skipped": 0,
+   "first": 1704153600,
+   "last": 1704582000,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "GBPUSD.csv",
+  "opts": {},
+  "result": {
+   "symbol": "GBPUSD",
+   "res": 60,
+   "added": 200,
+   "skipped": 0,
+   "first": 1704153600,
+   "last": 1704165540,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "USDJPY_M1.csv",
+  "opts": {
+   "symbol": "USDJPY"
+  },
+  "result": {
+   "symbol": "USDJPY",
+   "res": 60,
+   "added": 150,
+   "skipped": 0,
+   "first": 1704240000,
+   "last": 1704248940,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "XAGUSD_1 Min_Bid_2024.csv",
+  "opts": {},
+  "result": {
+   "symbol": "XAGUSD",
+   "res": 900,
+   "added": 40,
+   "skipped": 0,
+   "first": 1711828800,
+   "last": 1711925100,
+   "months": 1,
+   "zone": "Europe/Athens"
+  }
+ },
+ {
+  "file": "BTCUSD_iso.csv",
+  "opts": {
+   "symbol": "BTCUSD"
+  },
+  "result": {
+   "symbol": "BTCUSD",
+   "res": 3600,
+   "added": 101,
+   "skipped": 2,
+   "first": 1704153600,
+   "last": 1739853540,
+   "months": 2,
+   "zone": null
+  }
+ },
+ {
+  "file": "BTCUSD_cr.csv",
+  "opts": {
+   "symbol": "BTCUSD"
+  },
+  "result": {
+   "symbol": "BTCUSD",
+   "res": 3600,
+   "added": 60,
+   "skipped": 0,
+   "first": 1704153600,
+   "last": 1739853540,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "NASDAQ.csv",
+  "opts": {},
+  "result": {
+   "symbol": "NASDAQ",
+   "res": 300,
+   "added": 120,
+   "skipped": 0,
+   "first": 1704153600,
+   "last": 1704189300,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "USA500_unix_ms.csv",
+  "opts": {
+   "symbol": "USA500"
+  },
+  "result": {
+   "symbol": "USA500",
+   "res": 900,
+   "added": 80,
+   "skipped": 0,
+   "first": 1704153600,
+   "last": 1704224700,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "NGAS_offset.csv",
+  "opts": {
+   "symbol": "NGAS"
+  },
+  "result": {
+   "symbol": "NGAS",
+   "res": 60,
+   "added": 90,
+   "skipped": 0,
+   "first": 1706745600,
+   "last": 1706750940,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "COPPER_names.csv",
+  "opts": {
+   "symbol": "COPPER"
+  },
+  "result": {
+   "symbol": "COPPER",
+   "res": 600,
+   "added": 70,
+   "skipped": 0,
+   "first": 1707091200,
+   "last": 1707132600,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "FLATTEST.csv",
+  "opts": {
+   "keepFlat": true
+  },
+  "result": {
+   "symbol": "FLATTEST",
+   "res": 60,
+   "added": 120,
+   "skipped": 0,
+   "first": 1704153600,
+   "last": 1704160740,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "FLATSKIP.csv",
+  "opts": {},
+  "result": {
+   "symbol": "FLATSKIP",
+   "res": 60,
+   "added": 72,
+   "skipped": 48,
+   "first": 1704153840,
+   "last": 1704160740,
+   "months": 1,
+   "zone": null
+  }
+ },
+ {
+  "file": "bad_header.csv",
+  "opts": {
+   "symbol": "FOO"
+  },
+  "error": "This file has no Date/Open/High/Low/Close columns"
+ },
+ {
+  "file": "empty_rows.csv",
+  "opts": {
+   "symbol": "EMPTY"
+  },
+  "error": "No candles found in this file"
+ },
+ {
+  "file": "___.csv",
+  "opts": {},
+  "error": "Name the instrument (e.g. EURUSD)"
+ }
+]
