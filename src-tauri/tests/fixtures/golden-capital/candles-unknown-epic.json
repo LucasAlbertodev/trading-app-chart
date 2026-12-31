@@ -1,0 +1,13 @@
+{
+ "url": "/api/capital/candles?instrument=NOPE&tf=15m",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 404,
+ "body": {
+  "error": "Capital.com no tiene precios para ese período."
+ }
+}

@@ -1,0 +1,45 @@
+{
+ "url": "/api/capital/search?q=nasdaq",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 200,
+ "body": [
+  {
+   "epic": "US100",
+   "name": "US Tech 100",
+   "type": "Index CFD",
+   "category": "cfd",
+   "bid": 21034.5,
+   "offer": 21035.5,
+   "change": 0.42,
+   "status": "TRADEABLE"
+  },
+  {
+   "epic": "NASDAQ",
+   "name": "Nasdaq Inc.",
+   "type": "Stock CFD",
+   "category": "stocks",
+   "bid": 77.1,
+   "offer": 77.2,
+   "change": -1.1,
+   "status": "EDITS_ONLY"
+  },
+  {
+   "epic": "ODD",
+   "name": "ODD",
+   "type": "SOMETHING",
+   "category": "cfd",
+   "change": null
+  },
+  {
+   "name": "No epic",
+   "type": "Forex CFD",
+   "category": "forex",
+   "change": null
+  }
+ ]
+}

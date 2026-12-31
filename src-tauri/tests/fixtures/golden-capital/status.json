@@ -1,0 +1,16 @@
+{
+ "url": "/api/capital/status",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 200,
+ "body": {
+  "configured": true,
+  "ok": true,
+  "env": "demo",
+  "account": "ACC-1"
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "url": "/api/capital/candles?instrument=NOPE&tf=1h",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 400,
+ "body": {
+  "error": "Rango de fechas no válido."
+ }
+}

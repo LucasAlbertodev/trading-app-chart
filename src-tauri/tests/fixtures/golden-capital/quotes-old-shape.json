@@ -1,0 +1,20 @@
+{
+ "url": "/api/capital/quotes?symbols=OLD",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 200,
+ "body": [
+  {
+   "symbol": "OLD",
+   "price": 10.25,
+   "change": 5,
+   "prevClose": 9.761904761904761,
+   "precision": 2,
+   "name": "Old shape"
+  }
+ ]
+}

@@ -1,0 +1,48 @@
+{
+ "url": "/api/capital/candles?instrument=US100&tf=1M",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 200,
+ "body": {
+  "meta": {
+   "symbol": "US100",
+   "name": "US Tech 100",
+   "exchange": "Capital.com (demo)",
+   "currency": "USD",
+   "type": "cfd",
+   "precision": 1,
+   "dayStart": 79200
+  },
+  "bars": [
+   {
+    "time": 1790812800,
+    "open": 20000,
+    "high": 20005.6,
+    "low": 19967,
+    "close": 19983.7,
+    "volume": 2235
+   },
+   {
+    "time": 1793491200,
+    "open": 19983.7,
+    "high": 20023.4,
+    "low": 19944.2,
+    "close": 20004.4,
+    "volume": 8485
+   },
+   {
+    "time": 1796083200,
+    "open": 20004.4,
+    "high": 20044.6,
+    "low": 19962.6,
+    "close": 20023.1,
+    "volume": 8259
+   }
+  ],
+  "full": true
+ }
+}

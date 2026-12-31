@@ -1,0 +1,13 @@
+{
+ "url": "/api/capital/candles?instrument=US100&tf=15m&before=5",
+ "config": {
+  "apiKey": "key-1",
+  "identifier": "user@example.com",
+  "password": "pw-1",
+  "env": "demo"
+ },
+ "status": 400,
+ "body": {
+  "error": "Fecha no válida"
+ }
+}

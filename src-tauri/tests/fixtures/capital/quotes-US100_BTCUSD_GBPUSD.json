@@ -1,0 +1,1 @@
+{"marketDetails":[{"instrument":{"epic":"US100","name":"US Tech 100"},"snapshot":{"bid":21034.5,"offer":21035.5,"percentageChange":0.42,"decimalPlacesFactor":1}},{"instrument":{"epic":"BTCUSD","name":"Bitcoin"},"snapshot":{"bid":49098.9,"offer":49120.1,"percentageChange":-2.5}},{"instrument":{"epic":"GBPUSD","name":"GBP/USD"},"snapshot":{"offer":1.26512,"percentageChange":0}}]}
