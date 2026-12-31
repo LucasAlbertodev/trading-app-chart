@@ -158,9 +158,13 @@ app.whenReady().then(async () => {
     check('Esc cancels the Long tool: the next click draws nothing', (await run(`${V}.drawings.items.length`)) === drawnBefore);
     await run(`document.querySelector('[data-more="positions"]').click(); document.querySelector('#tool-menu [data-pick="long"]').click()`);
     await clickAt(xR, box.y + (await yOf(last * 0.97))); // one click places the whole position
-    const one = await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); return { n: ${V}.drawings.items.length, e: d.p1.price, t: d.p2.price, s: d.p3.price, tool: ${V}.drawings.tool }; })()`);
-    check('one click creates the whole long: stop 0.25% below, target above, tool released',
-      one.n === drawnBefore + 1 && Math.abs((one.e - one.s) / one.e - 0.0025) < 1e-6 && one.t > one.e && one.tool === 'cursor', JSON.stringify(one));
+    const one = await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); const y = (p) => ${V}.main.priceToCoordinate(p);
+      return { n: ${V}.drawings.items.length, e: d.p1.price, t: d.p2.price, s: d.p3.price, tool: ${V}.drawings.tool, stopPx: y(d.p3.price) - y(d.p1.price), paneH: ${V}.main.getPane().getHeight() }; })()`);
+    const atm = await run(`Number(localStorage.getItem('wickline.atmRatio')) || 1`);
+    // The stop is the usual 0.25% unless that is under 14 px (raised to 14 px) or makes the box taller than half the pane.
+    const capPx = (0.5 * one.paneH) / (1 + atm);
+    check('one click creates the whole long: stop below, target above, stop 14px..cap from the entry, tool released',
+      one.n === drawnBefore + 1 && one.s < one.e && one.t > one.e && one.tool === 'cursor' && one.stopPx >= 13.5 && one.stopPx <= Math.max(14, capPx) + 0.5, JSON.stringify({ ...one, atm, capPx }));
     await run(`${V}.q('.draw-bar [data-rr="2"]').click()`);
     const pos = await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); return d && Math.abs(d.p2.price - d.p1.price) / Math.abs(d.p3.price - d.p1.price); })()`);
     check('long position: the 1:2 preset sets reward:risk to 2', Math.abs(pos - 2) < 0.01, String(pos));
@@ -172,6 +176,35 @@ app.whenReady().then(async () => {
     await dragFrom(box.x + h.x, box.y + h.y, box.x + h.x, box.y + h.entryY - 60);
     const dragged = await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); return { e: d.p1.price, s: d.p3.price, t: d.p2.price }; })()`);
     check('dragging a long\'s stop above the entry leaves it one tick below', dragged.s < dragged.e && Math.abs(dragged.e - dragged.s - tick) < tick / 100 && dragged.t > dragged.e, JSON.stringify({ ...dragged, tick }));
+    // SPEC 02: a high ratio still fits the pane, a thin box's stop can be grabbed, and the entry can't cross the stop or target.
+    const mine = () => run(`(() => { const d = ${V}.drawings.items.at(-1); return { id: d.id, e: d.p1.price, t: d.p2.price, s: d.p3.price }; })()`);
+    const px = (price) => run(`${V}.main.priceToCoordinate(${price})`);
+    await run(`localStorage.setItem('wickline.atmRatio', '10')`);
+    await run(`document.querySelector('[data-more="positions"]').click(); document.querySelector('#tool-menu [data-pick="long"]').click()`);
+    await clickAt(box.x + box.w * 0.3, box.y + (await yOf(last)));
+    const hi = await mine();
+    const paneH = await run(`${V}.main.getPane().getHeight()`);
+    const [yT, yS, yE] = [await px(hi.t), await px(hi.s), await px(hi.e)];
+    check('a 1:10 one-click long fits inside the pane (box at most half its height)',
+      yT >= 0 && yS <= paneH && yS - yT <= 0.5 * paneH + 1 && hi.s < hi.e && hi.t > hi.e, JSON.stringify({ yT, yS, yE, paneH }));
+    await run(`localStorage.setItem('wickline.atmRatio', '${atm}')`);
+    // Thin box: the stop is 5 px under the entry. Pressing on the stop handle moves the stop, not the entry.
+    await run(`(() => { const L = ${V}.drawings; const d = L.items.at(-1); d.p3.price = ${V}.main.coordinateToPrice(${yE + 5}); d.p2.price = d.p1.price + (d.p1.price - d.p3.price); L._changed(true); L.select(null); L.select(d.id); })()`);
+    await wait(150);
+    const thin = await run(`(() => { const d = ${V}.drawings.items.at(-1); const hp = ${V}.drawings._handles(d).find((q) => q[0] === 'p3'); return { x: hp[1], y: hp[2], s: d.p3.price, e: d.p1.price }; })()`);
+    await dragFrom(box.x + thin.x, box.y + thin.y, box.x + thin.x, box.y + thin.y + 40);
+    const thin2 = await mine();
+    check('on a 5px box, dragging the stop handle moves the stop and leaves the entry', thin2.s < thin.s && Math.abs(thin2.e - thin.e) < 1e-9, JSON.stringify({ before: thin, after: thin2 }));
+    // The entry handle dragged below the stop leaves the entry one tick above it.
+    await run(`(() => { const L = ${V}.drawings; const d = L.items.at(-1); d.p3.price = d.p1.price * 0.95; d.p2.price = d.p1.price * 1.05; L._changed(true); L.select(null); L.select(d.id); })()`);
+    await wait(150);
+    const ent = await run(`(() => { const d = ${V}.drawings.items.at(-1); const hp = ${V}.drawings._handles(d).find((q) => q[0] === 'p1'); return { x: hp[1], y: hp[2], stopY: ${V}.main.priceToCoordinate(d.p3.price), s: d.p3.price }; })()`);
+    await dragFrom(box.x + ent.x, box.y + ent.y, box.x + ent.x, box.y + ent.stopY + 60);
+    const ent2 = await mine();
+    check('dragging a long\'s entry below its stop leaves it one tick above the stop', ent2.e > ent2.s && Math.abs(ent2.e - ent2.s - tick) < tick / 100 && Math.abs(ent2.s - ent.s) < 1e-9, JSON.stringify({ ...ent2, tick }));
+    await run(`${V}.drawings.deleteSelected()`);
+    await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); ${V}.drawings.select(d.id); })()`);
+    await wait(150);
     // Put the stop back (1:2 again) so the order below is the usual one.
     await run(`(() => { const d = ${V}.drawings.items.find((x) => x.type === 'long'); d.p3.price = d.p1.price - (d.p2.price - d.p1.price) / 2; ${V}.drawings._changed(true); ${V}.drawings.select(d.id); })()`);
 

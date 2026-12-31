@@ -234,12 +234,66 @@ export function levelsValid(type, { entry, target, stop }) {
  * `levelYs` the pixel heights of their levels; the chips keep their order top to bottom and sit
  * over the levels' vertical span, at least `gap` apart and inside [top, bottom].
  */
-export function layoutChipColumn({ boxRight, chartWidth, widths, levelYs, gap, top, bottom, pad = 8 }) {
+export function layoutChipColumn({ boxRight, chartWidth, widths, levelYs, anchorY, gap, top, bottom, pad = 8 }) {
   const colW = Math.max(0, ...widths);
   let left = boxRight + pad;
   if (left + colW > chartWidth - 4) left = Math.max(4, chartWidth - 4 - colW);
-  const wanted = [...levelYs].sort((a, b) => a - b);
+  if (Number.isFinite(anchorY)) return { left, ys: anchoredColumn(widths.length, anchorY, gap, top, bottom) };
+  const wanted = [...levelYs].sort((a, b) => a - b); // (older layout: spanning the levels)
   return { left, ys: spreadChips(wanted, gap, top, bottom) };
+}
+
+/**
+ * `n` chips in one column, `gap` apart, centered on `anchorY` and kept inside [top, bottom]; if they
+ * cannot all fit they are stacked from `top`. With three chips the middle one sits on the anchor.
+ */
+export function anchoredColumn(n, anchorY, gap, top, bottom) {
+  const span = (n - 1) * gap;
+  let start = anchorY - span / 2;
+  if (start + span > bottom) start = bottom - span;
+  if (start < top) start = top;
+  return Array.from({ length: n }, (_, i) => start + i * gap);
+}
+
+/**
+ * The distance (in price) between the entry and the stop of a new one-click position: `pct` % of the
+ * entry, kept between `minPx` and the size that makes the whole box (target + stop) at most `maxFrac`
+ * of the pane. `pxPerPrice` is screen pixels per 1.0 of price and `paneHeightPx` the pane's height;
+ * with either unknown it is just `pct` %. If the bounds clash (a huge ratio on a small pane) the minimum wins.
+ */
+export function defaultStopDistance({ entry, ratio, pct = 0.25, pxPerPrice, paneHeightPx, minPx = 14, maxFrac = 0.5 }) {
+  const base = Math.abs(entry) * (pct / 100);
+  if (!(pxPerPrice > 0) || !(paneHeightPx > 0)) return base;
+  const r = Number(ratio) > 0 ? Number(ratio) : 1;
+  const maxPx = Math.max(minPx, (maxFrac * paneHeightPx) / (1 + r));
+  const px = Math.min(Math.max(base * pxPerPrice, minPx), maxPx);
+  return px / pxPerPrice;
+}
+
+/**
+ * The handle a press at (x, y) grabs, from [[name, hx, hy], ...]: the closest one within `radius`.
+ * When more than one is within `preferWithin` of the press (a thin box), the stop or target is
+ * preferred over the entry, since the entry can still be moved by dragging the box. null if none.
+ */
+export function pickHandle(handles, x, y, radius = 8, preferWithin = 6) {
+  const near = handles.map(([name, hx, hy]) => ({ name, d: Math.hypot(hx - x, hy - y) })).filter((h) => h.d <= radius);
+  if (!near.length) return null;
+  const byDistance = (a, b) => a.d - b.d;
+  const close = near.filter((h) => h.d <= preferWithin);
+  if (close.length > 1) {
+    const levels = close.filter((h) => h.name !== 'p1');
+    if (levels.length) return levels.sort(byDistance)[0].name;
+  }
+  return near.sort(byDistance)[0].name;
+}
+
+/** The entry kept one tick inside the stop and the target, so dragging it can't make the position invalid. */
+export function clampEntry(type, { entry, target, stop }, tick) {
+  const t = tick > 0 ? tick : 0;
+  const lo = (type === 'short' ? target : stop) + t;
+  const hi = (type === 'short' ? stop : target) - t;
+  if (lo > hi) return entry; // the stop and target are closer than two ticks: nothing sensible to clamp to
+  return Math.min(Math.max(entry, lo), hi);
 }
 
 /**

@@ -253,6 +253,38 @@ test('one click places a position: 0.25% stop, target at the chosen ratio, mirro
   near(s.p3.price, 200.5);
 });
 
+test('one-click size follows the pane: pixel floor on a thin box, cap on a tall one', () => {
+  const sized = (k, paneH, ratio, entry = 200) => {
+    localStorage.clear();
+    tools.atmRatio.set(ratio);
+    const L = layer();
+    L.series = { priceToCoordinate: (p) => p * k, coordinateToPrice: (y) => y / k, getPane: () => ({ getHeight: () => paneH }) };
+    L.setTool('long');
+    click(L, 150, entry * k);
+    const d = L.items[0];
+    return { stopPx: (d.p1.price - d.p3.price) * k, targetPx: (d.p2.price - d.p1.price) * k, d };
+  };
+  // 1 px per price unit: 0.25% of 200 is 0.5 px, raised to the 14 px floor.
+  const thin = sized(1, 600, 1);
+  near(thin.stopPx, 14, 1e-6);
+  near(thin.targetPx, 14, 1e-6);
+  // 600 px per price unit: 0.25% would be 300 px; the box (stop + 3x target) is held to half the 600px pane.
+  const tall = sized(600, 600, 3);
+  near(tall.stopPx, 75, 1e-6);
+  near(tall.stopPx + tall.targetPx, 300, 1e-6);
+  // Between the bounds: exactly 0.25%.
+  const fits = sized(100, 600, 2); // 0.25% of 200 = 0.5 -> 50 px, cap = 0.5 * 600 / 3 = 100
+  near(fits.d.p1.price - fits.d.p3.price, 0.5, 1e-9);
+  tools.atmRatio.set(1);
+  localStorage.clear();
+  // The short mirrors it, and a chart that can't say its pane size keeps the plain 0.25%.
+  localStorage.clear();
+  const L = layer();
+  L.setTool('short');
+  click(L, 150, 200);
+  near(L.items[0].p3.price - L.items[0].p1.price, 0.5, 1e-9);
+});
+
 test('new positions use the chosen ratio; presets move the target', () => {
   localStorage.clear();
   tools.atmRatio.set(2);
@@ -313,6 +345,83 @@ test('dragging the stop or target past the entry stops one tick from it', () => 
   // The ratio presets keep working on a clamped position.
   L.setSelectedRatio(2);
   assert.ok(tools.levelsValid('short', { entry: d.p1.price, target: d.p2.price, stop: d.p3.price }));
+});
+
+test('grabbing: on a thin position the stop is reachable; elsewhere the closest handle wins', () => {
+  localStorage.clear();
+  tools.atmRatio.set(1);
+  const L = layer();
+  L.setTool('long');
+  click(L, 150, 200); // entry 200, stop 0.5 below, target 0.5 above (the mock chart has 1 px per price unit)
+  const d = L.items[0];
+  d.p3 = { ...d.p3, price: 205 }; // stop 5 px from the entry handle
+  d.p2 = { ...d.p2, price: 160 };
+  L._changed(true);
+  assert.equal(L.beginDrag(150, 205), true, 'press on the stop handle');
+  assert.equal(L.drag.handle, 'p3', 'the stop, not the entry 5 px away');
+  L.endDrag();
+  assert.equal(L.beginDrag(150, 200), true, 'press on the entry handle');
+  assert.equal(L.drag.handle, 'p3', 'a thin box: the stop wins over the entry (the entry is moved by its body)');
+  L.endDrag();
+  d.p3 = { ...d.p3, price: 230 }; // far apart again
+  L._changed(true);
+  assert.equal(L.beginDrag(150, 200), true);
+  assert.equal(L.drag.handle, 'p1', 'far apart: the entry handle is the closest');
+  L.endDrag();
+  // Other drawings: the closest endpoint, no preference for p2 over p1.
+  const T = layer();
+  T.setTool('trend');
+  click(T, 150, 100); click(T, 150, 104); // a 4 px line: both endpoints within reach
+  assert.equal(T.beginDrag(150, 100), true);
+  assert.equal(T.drag.handle, 'p1', 'a line: the closest endpoint, here p1');
+  T.endDrag();
+  assert.equal(T.beginDrag(150, 104), true);
+  assert.equal(T.drag.handle, 'p2');
+  T.endDrag();
+});
+
+test('dragging the entry past the stop or target stops one tick before it', () => {
+  const wide = (type) => {
+    localStorage.clear();
+    const L = layer();
+    L.getTick = () => 0.5;
+    L.setTool(type);
+    click(L, 150, 200); // entry 200
+    const d = L.items[0];
+    const up = type === 'long';
+    d.p2 = { ...d.p2, price: up ? 260 : 140 }; // target 60 away
+    d.p3 = { ...d.p3, price: up ? 160 : 240 }; // stop 40 away
+    L._changed(true);
+    return { L, d };
+  };
+  let { L, d } = wide('long');
+  assert.equal(L.beginDrag(150, 200), true);
+  assert.equal(L.drag.handle, 'p1');
+  L.dragMove(150, 120); L.endDrag(); // below the stop (y = price here)
+  assert.equal(d.p1.price, 160.5, 'long: one tick above the stop');
+  assert.equal(d.p3.price, 160, 'the stop did not move');
+  assert.equal(d.p2.price, 260, 'the target did not move');
+  ({ L, d } = wide('long'));
+  L.beginDrag(150, 200); L.dragMove(150, 300); L.endDrag();
+  assert.equal(d.p1.price, 259.5, 'long: one tick below the target');
+  ({ L, d } = wide('long'));
+  L.beginDrag(150, 200); L.dragMove(160, 180); L.endDrag();
+  assert.equal(d.p1.price, 180, 'inside the levels: it moves freely');
+  assert.equal(d.p1.time, L.timeFromLogical(6), 'and along time');
+  ({ L, d } = wide('short'));
+  L.beginDrag(150, 200); L.dragMove(150, 300); L.endDrag(); // above the stop (240)
+  assert.equal(d.p1.price, 239.5, 'short: one tick below the stop');
+  ({ L, d } = wide('short'));
+  L.beginDrag(150, 200); L.dragMove(150, 100); L.endDrag();
+  assert.equal(d.p1.price, 140.5, 'short: one tick above the target');
+  assert.ok(tools.levelsValid('short', { entry: d.p1.price, target: d.p2.price, stop: d.p3.price }));
+  // Other drawings: an endpoint moves freely.
+  localStorage.clear();
+  const T = layer();
+  T.setTool('trend');
+  click(T, 150, 100); click(T, 250, 140);
+  T.beginDrag(150, 100); T.dragMove(150, 500); T.endDrag();
+  assert.equal(T.items[0].p1.price, 500);
 });
 
 test('a position becomes a market, limit or stop paper order', () => {
@@ -480,6 +589,73 @@ test('layoutChipColumn: one column right of the box, in order, spaced, inside th
   // Levels near the bottom edge stay inside it.
   const d = tools.layoutChipColumn({ ...base, boxRight: 300, levelYs: [395, 399, 405] });
   assert.ok(Math.max(...d.ys) <= 400 && d.ys[1] - d.ys[0] >= 24, `inside ${d.ys}`);
+});
+
+test('defaultStopDistance: 0.25% kept between a pixel floor and a pane-fraction cap', () => {
+  // US100-like: entry 27,543, 0.25% = 68.86 pts. 1:3 ratio, 600px pane (cap = 0.5 * 600 / 4 = 75px).
+  const big = tools.defaultStopDistance({ entry: 27543, ratio: 3, pxPerPrice: 3, paneHeightPx: 600 }); // 0.25% = 206px
+  near(big * 3, 75, 1e-6); // capped to 75px
+  const fits = tools.defaultStopDistance({ entry: 27543, ratio: 3, pxPerPrice: 0.5, paneHeightPx: 600 }); // 0.25% = 34px
+  near(fits, 27543 * 0.0025, 1e-9); // unchanged: within [14, 75]
+  const thin = tools.defaultStopDistance({ entry: 340, ratio: 1, pxPerPrice: 6, paneHeightPx: 600 }); // 0.25% = 0.85 -> 5px
+  near(thin * 6, 14, 1e-6); // raised to the 14px floor
+  assert.equal(tools.defaultStopDistance({ entry: 100, ratio: 2 }), 0.25, 'no pixel data: plain 0.25%');
+  assert.equal(tools.defaultStopDistance({ entry: 100, ratio: 2, pxPerPrice: 0, paneHeightPx: 600 }), 0.25);
+  assert.equal(tools.defaultStopDistance({ entry: -100, ratio: 2 }), 0.25, 'the sign of the entry never matters');
+  // The whole box (stop + target) never exceeds half the pane, whatever the ratio that still leaves room.
+  for (const ratio of [0.5, 1, 2, 3, 5, 10]) {
+    const d = tools.defaultStopDistance({ entry: 27543, ratio, pxPerPrice: 3, paneHeightPx: 800 });
+    assert.ok(d * 3 * (1 + ratio) <= 400 + 1e-6, `ratio ${ratio}: box ${d * 3 * (1 + ratio)}px`);
+  }
+  // A huge ratio on a small pane: the floor wins over the cap.
+  near(tools.defaultStopDistance({ entry: 27543, ratio: 20, pxPerPrice: 3, paneHeightPx: 200 }) * 3, 14, 1e-6);
+  assert.equal(tools.defaultStopDistance({ entry: 100, ratio: 0, pxPerPrice: 5, paneHeightPx: 1000, pct: 10 }), 10, 'a bad ratio counts as 1');
+});
+
+test('pickHandle: the closest handle wins; stop or target beat the entry when they overlap', () => {
+  const far = [['p1', 100, 100], ['p2', 200, 60], ['p3', 100, 160]];
+  assert.equal(tools.pickHandle(far, 102, 101), 'p1');
+  assert.equal(tools.pickHandle(far, 198, 62), 'p2');
+  assert.equal(tools.pickHandle(far, 100, 158), 'p3');
+  assert.equal(tools.pickHandle(far, 150, 130), null, 'nothing within reach');
+  // Thin box: entry at y 100, stop at y 105 (5px apart), target at y 95.
+  const thin = [['p1', 100, 100], ['p2', 160, 95], ['p3', 100, 105]];
+  assert.equal(tools.pickHandle(thin, 100, 100), 'p3', 'pressing on the entry itself grabs the stop (the entry is moved by its body)');
+  assert.equal(tools.pickHandle(thin, 100, 105), 'p3');
+  assert.equal(tools.pickHandle(thin, 160, 95), 'p2');
+  // Only the entry within 6px, the stop between 6 and 8px away: the closest, the entry.
+  assert.equal(tools.pickHandle([['p1', 100, 100], ['p3', 100, 107]], 100, 99), 'p1');
+  // Both levels overlapping the entry: the closer level.
+  assert.equal(tools.pickHandle([['p1', 100, 100], ['p2', 100, 98], ['p3', 100, 103]], 100, 101), 'p3');
+  assert.equal(tools.pickHandle([], 1, 1), null);
+});
+
+test('clampEntry: the entry stays one tick inside the stop and the target', () => {
+  const long = (entry) => tools.clampEntry('long', { entry, target: 110, stop: 90 }, 0.5);
+  assert.equal(long(100), 100, 'inside: untouched');
+  assert.equal(long(85), 90.5, 'below the stop');
+  assert.equal(long(90), 90.5, 'on the stop');
+  assert.equal(long(120), 109.5, 'above the target');
+  const short = (entry) => tools.clampEntry('short', { entry, target: 90, stop: 110 }, 0.5);
+  assert.equal(short(100), 100);
+  assert.equal(short(120), 109.5, 'short: above the stop');
+  assert.equal(short(80), 90.5, 'short: below the target');
+  assert.equal(tools.clampEntry('long', { entry: 100, target: 100.5, stop: 100 }, 0.5), 100, 'levels too close to clamp to: untouched');
+  assert.equal(tools.clampEntry('long', { entry: 85, target: 110, stop: 90 }, 0), 90, 'no tick known: on the stop');
+});
+
+test('anchoredColumn and layoutChipColumn(anchorY): centered on the entry, spaced, inside the pane', () => {
+  assert.deepEqual(tools.anchoredColumn(3, 200, 24, 12, 400), [176, 200, 224], 'the middle chip sits on the anchor');
+  assert.deepEqual(tools.anchoredColumn(3, 5, 24, 12, 400), [12, 36, 60], 'pushed down from the top edge');
+  assert.deepEqual(tools.anchoredColumn(3, 399, 24, 12, 400), [352, 376, 400], 'pulled up from the bottom edge');
+  assert.deepEqual(tools.anchoredColumn(3, 50, 24, 0, 30), [0, 24, 48], 'cannot fit: stacked from the top');
+  assert.deepEqual(tools.anchoredColumn(1, 77, 24, 0, 400), [77]);
+  const base = { chartWidth: 800, widths: [120, 140, 130], gap: 24, top: 12, bottom: 400 };
+  const a = tools.layoutChipColumn({ ...base, boxRight: 300, anchorY: 200, levelYs: [30, 200, 380] });
+  assert.equal(a.left, 308);
+  assert.deepEqual(a.ys, [176, 200, 224], 'the levels no longer move the column');
+  const c = tools.layoutChipColumn({ ...base, boxRight: 780, anchorY: 200 });
+  assert.equal(c.left, 800 - 4 - 140, 'pulled back inside the chart at the right edge');
 });
 
 console.log(failed ? `\n${failed} failed` : 'all passed');

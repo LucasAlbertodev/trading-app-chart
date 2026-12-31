@@ -5,7 +5,7 @@
 import { t } from './i18n.js';
 import { fixed } from './util.js';
 import {
-  DASHES, TEXT_TOOLS, templates, magnetPrice, GANN_LEVELS, gannLabel, distToPath, atmRatio, stopFor, targetFor, defaultLevels, clampLevels, posUnit, resolveUnit, toUnits, formatDistance, layoutChipColumn, formatMoney, levelsValid,
+  DASHES, TEXT_TOOLS, templates, magnetPrice, GANN_LEVELS, gannLabel, distToPath, atmRatio, stopFor, targetFor, defaultLevels, clampLevels, defaultStopDistance, pickHandle, clampEntry, posUnit, resolveUnit, toUnits, formatDistance, layoutChipColumn, formatMoney, levelsValid,
 } from './draw-tools.js';
 
 /** How many candles wide a one-click position starts out. */
@@ -341,6 +341,22 @@ export class DrawingLayer {
     return p1.price + ((p2.price - p1.price) * (l - l1)) / (l2 - l1);
   }
 
+  /**
+   * The stop of a one-click position as a % of its entry: 0.25%, kept between about 14 px and the size
+   * that keeps the whole box inside the pane (see defaultStopDistance). Plain 0.25% when the chart can't say.
+   */
+  _defaultStopPct(price, ratio) {
+    const pct = 0.25;
+    try {
+      const d = Math.abs(price) * (pct / 100);
+      const y1 = this.series.priceToCoordinate(price), y2 = this.series.priceToCoordinate(price + d);
+      const paneHeightPx = this.series.getPane?.().getHeight?.();
+      if (!(d > 0) || y1 == null || y2 == null || !(paneHeightPx > 0)) return pct;
+      const dist = defaultStopDistance({ entry: price, ratio, pct, pxPerPrice: Math.abs(y2 - y1) / d, paneHeightPx });
+      return (dist / Math.abs(price)) * 100;
+    } catch { return pct; }
+  }
+
   // --- creating drawings ----------------------------------------------------------
   /** A new drawing of the current tool at p, with the tool's default template applied. */
   _newItem(p) {
@@ -406,7 +422,8 @@ export class DrawingLayer {
     // Long/short: one click places the whole position (entry, target and stop); handles adjust it.
     if (this.tool === 'long' || this.tool === 'short') {
       const item = this._newItem(p);
-      const lv = defaultLevels(item.type, p.price, atmRatio.get());
+      const ratio = atmRatio.get();
+      const lv = defaultLevels(item.type, p.price, ratio, this._defaultStopPct(p.price, ratio));
       item.p2 = { time: this.timeFromLogical(Math.round(pt.logical) + POSITION_BARS), price: lv.target };
       item.p3 = { time: p.time, price: lv.stop };
       this._commit(item);
@@ -493,8 +510,11 @@ export class DrawingLayer {
     if (this.tool !== 'cursor' || !this.series) return false;
     const sel = this.selected;
     if (sel && !this.isLocked(sel)) {
-      const h = this._handles(sel).find(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX);
-      if (h) { this.drag = { item: sel, handle: h[0], start: this._point(x, y, false), orig: clone(sel) }; return !!this.drag.start; }
+      // The closest handle wins. On a position, the stop or target beats the entry when they overlap
+      // (a thin box); the entry can still be moved by dragging the box.
+      const isPos = sel.type === 'long' || sel.type === 'short';
+      const handle = pickHandle(this._handles(sel), x, y, HANDLE_PX, isPos ? 6 : 0);
+      if (handle) { this.drag = { item: sel, handle, start: this._point(x, y, false), orig: clone(sel) }; return !!this.drag.start; }
     }
     const id = this.hitTest(x, y);
     if (!id) return false;
@@ -530,6 +550,10 @@ export class DrawingLayer {
       const c = clampLevels(item.type, lv, this.getTick());
       if (d.handle === 'p3') item.p3 = { time: item.p1.time, price: c.stop };
       else item.p2 = { time: p.time, price: c.target };
+    } else if (d.handle === 'p1' && (item.type === 'long' || item.type === 'short')) {
+      // The entry stays one tick inside the stop and the target, so dragging it can't make the position invalid.
+      const price = clampEntry(item.type, { entry: pt.price, target: item.p2.price, stop: item.p3.price }, this.getTick());
+      item.p1 = { time: p.time, price };
     } else if (d.handle.startsWith('pts.')) {
       const i = Number(d.handle.slice(4));
       item.pts[i] = p;
@@ -879,7 +903,7 @@ export class DrawingLayer {
         line(left, y1, left + w, y1);
         const entry = d.p1.price, target = d.p2.price, stop = d.p3.price;
         const rr = Math.abs(stop - entry) ? Math.abs(target - entry) / Math.abs(stop - entry) : 0;
-        // Entry, Target and Stop chips in one column right of the box, always in that order.
+        // Entry, Target and Stop chips in one column right of the box, always in that order, centered on the entry line.
         const { symbol, precision } = this.getInstrument();
         const unit = resolveUnit(posUnit.get(), symbol, precision);
         const qty = this.getQty();
@@ -894,19 +918,19 @@ export class DrawingLayer {
         ];
         ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, sans-serif';
         const lay = layoutChipColumn({ boxRight: left + w, chartWidth: size.width, widths: chips.map((c) => ctx.measureText(c.text).width + 12),
-          levelYs: chips.map((c) => c.y), gap: 24, top: 12, bottom: size.height - 12 });
+          anchorY: y1, gap: 24, top: 12, bottom: size.height - 12 });
         // A saved position can predate the checks and have a level on the wrong side: say so on the chart.
         if (!levelsValid(d.type, { entry, target, stop })) {
           this._label(ctx, `⚠ ${t('draw.pos.invalid')}`, lay.left, Math.max(14, Math.min(lay.ys[0], ...lay.ys) - 26), '#E0A030', 'left', 11, '#1B1305');
         }
         chips.forEach((c, i) => {
-          // A thin leader line from the level (box edge) to its chip.
+          // A leader line from the level (at the box edge) to its chip; a level off the pane gets its line at the pane edge.
           ctx.save();
-          ctx.globalAlpha = 0.7;
+          ctx.globalAlpha = 0.9;
           ctx.strokeStyle = c.bg;
-          ctx.lineWidth = 1;
-          ctx.setLineDash([]);
-          line(Math.min(left + w, lay.left - 3), c.y, lay.left - 3, lay.ys[i]);
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 3]);
+          line(Math.min(left + w, lay.left - 3), Math.max(0, Math.min(size.height, c.y)), lay.left - 3, lay.ys[i]);
           ctx.restore();
           this._label(ctx, c.text, lay.left, lay.ys[i], c.bg, 'left');
         });
