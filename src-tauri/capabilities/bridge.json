@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "bridge",
+  "description": "What the app's own page may ask the app: the window.wicklineDesktop bridge. Only the local address the built-in server listens on.",
+  "windows": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*/*"
+    ]
+  },
+  "permissions": [
+    "allow-capital-get",
+    "allow-capital-set",
+    "allow-history-import",
+    "allow-history-delete",
+    "allow-proxy-get",
+    "allow-proxy-set",
+    "allow-journal-load",
+    "allow-journal-save",
+    "allow-gpu-get",
+    "allow-gpu-set",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

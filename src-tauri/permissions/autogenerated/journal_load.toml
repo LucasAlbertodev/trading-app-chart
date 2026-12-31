@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-journal-load"
+description = "Enables the journal_load command without any pre-configured scope."
+commands.allow = ["journal_load"]
+
+[[permission]]
+identifier = "deny-journal-load"
+description = "Denies the journal_load command without any pre-configured scope."
+commands.deny = ["journal_load"]

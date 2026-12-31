@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-capital-get"
+description = "Enables the capital_get command without any pre-configured scope."
+commands.allow = ["capital_get"]
+
+[[permission]]
+identifier = "deny-capital-get"
+description = "Denies the capital_get command without any pre-configured scope."
+commands.deny = ["capital_get"]
